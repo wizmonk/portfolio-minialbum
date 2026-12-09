@@ -1,0 +1,25 @@
+{
+  "name": "PORTFOLIO ZINE STUDIO — 모델 포트폴리오 미니앨범",
+  "short_name": "Portfolio Zine",
+  "description": "가로·세로 자동 변형 레이아웃과 미세조정·다중 페이지 PDF 출력을 지원하는 모델 개인 포트폴리오 미니앨범 스튜디오",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

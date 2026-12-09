@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101114" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>PORTFOLIO ZINE STUDIO — 모델 개인 포트폴리오 미니앨범</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 상단 고정 툴바 -->
+  <header class="topbar no-print">
+    <div class="brand">
+      <span class="brand-mark">PZ</span>
+      <div>
+        <h1>PORTFOLIO ZINE STUDIO</h1>
+        <p class="brand-sub">모델 개인 포트폴리오 미니앨범 · 가로·세로 자동 변형 레이아웃 · PDF 출력</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <label class="btn btn-primary" title="내 사진 10장 내외를 한 번에 불러옵니다">
+        + 사진 불러오기 (다중)
+        <input type="file" id="inputTopUpload" accept="image/*" multiple hidden />
+      </label>
+      <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="올린 사진들의 가로·세로 비율을 분석해 표지 + 내지 1~3장 페이지로 자동 배치합니다">
+        자동 페이지 구성
+      </button>
+      <div class="pdf-export-group">
+        <select id="selectPdfDpi" class="mini-select" title="PDF 출력 해상도">
+          <option value="150">PDF 공유용 (150 DPI)</option>
+          <option value="300">PDF 인쇄용 (300 DPI)</option>
+        </select>
+        <button id="btnExportPdf" class="btn btn-accent" type="button">PDF 저장</button>
+        <button id="btnPrintNative" class="btn btn-outline" type="button">인쇄</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 3단 에디터 쉘 -->
+  <main class="studio-shell">
+    <!-- 좌측: 페이지 썸네일 필름스트립 -->
+    <aside class="pages-rail no-print">
+      <div class="rail-header">
+        <span class="rail-title">앨범 페이지 (<strong id="pageCountLabel">6</strong>p)</span>
+        <button id="btnAddPage" class="btn btn-secondary btn-xs" type="button">+ 페이지 추가</button>
+      </div>
+
+      <div id="pageList" class="page-list"></div>
+
+      <div class="rail-footer">
+        <label class="check-item" style="white-space:nowrap;">
+          <input type="checkbox" id="chkBackCover" /> 뒷표지(스펙·연락처) 포함
+        </label>
+        <div class="rail-meta" id="photoPoolSummary">무료 예시 10장 (세로 6 · 가로 4)</div>
+      </div>
+    </aside>
+
+    <!-- 중앙: 실시간 미니앨범 스테이지 -->
+    <section class="stage-area">
+      <div class="stage-toolbar no-print">
+        <div class="stage-nav-group">
+          <button id="btnPrevPage" class="btn btn-secondary btn-xs" type="button">◀ 이전</button>
+          <span id="stagePageIndicator" class="page-indicator">1 / 6 · 표지</span>
+          <button id="btnNextPage" class="btn btn-secondary btn-xs" type="button">다음 ▶</button>
+        </div>
+
+        <div class="stage-mode-group">
+          <span id="adaptiveLayoutBadge" class="badge">표지 · 갤러리 프레임</span>
+          <div class="view-switch">
+            <button id="btnViewSingle" class="sw-btn active" data-view="single" type="button">단면</button>
+            <button id="btnViewSpread" class="sw-btn" data-view="spread" type="button">펼침면(2p)</button>
+          </div>
+          <select id="selectPaperFormat" class="mini-select" title="앨범 판형">
+            <option value="a5">A5 세로 (148×210mm)</option>
+            <option value="a4">A4 세로 (210×297mm)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="stageViewport" class="stage-viewport single">
+        <div id="stageMountLeft" class="page-mount"></div>
+        <div id="stageMountRight" class="page-mount" style="display:none;"></div>
+      </div>
+
+      <p class="stage-tip no-print">
+        팁: 사진을 클릭해 선택하고, 드래그로 위치를 맞추거나 우측에서 <strong>사진 크기 비중</strong>을 조절하면 레이아웃이 자동 변형됩니다.
+      </p>
+    </section>
+
+    <!-- 우측: 3탭 상세 컨트롤 패널 -->
+    <aside class="inspector-panel no-print">
+      <div class="panel-tabs" role="tablist">
+        <button class="panel-tab active" data-tab="layout">페이지·변형</button>
+        <button class="panel-tab" data-tab="photo">사진·미세조정</button>
+        <button class="panel-tab" data-tab="cover">표지·테마·스펙</button>
+      </div>
+
+      <!-- 탭 1: 페이지 구성 & 크기 연동 변형 레이아웃 -->
+      <div id="tabLayout" class="panel-body active">
+        <!-- 표지 페이지일 때 표시 -->
+        <div id="coverLayoutBox" class="control-group" style="display:none;">
+          <label class="group-title">표지(1p) 디자인 스타일</label>
+          <div class="seg-stack">
+            <button type="button" class="seg-btn active" data-cover-style="gallery">1. 갤러리 프레임형 (가로·세로 최적)</button>
+            <button type="button" class="seg-btn" data-cover-style="bleed">2. 풀블리드 매거진형 (전면 화보)</button>
+            <button type="button" class="seg-btn" data-cover-style="split">3. 타이포 스플릿형 (상단 타이틀 강조)</button>
+          </div>
+          <p class="helper-text">표지 문구(컨셉·모델·촬영자·촬영지)는 [표지·테마·스펙] 탭에서 입력하거나 비워 생략할 수 있습니다.</p>
+        </div>
+
+        <!-- 내지 페이지일 때 표시 -->
+        <div id="innerLayoutBox" class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">현재 페이지 사진 장수 (1~3장)</label>
+            <span id="pageOrientSummary" class="orient-pill">세로 2</span>
+          </div>
+          <div class="seg-3">
+            <button type="button" class="seg-btn" data-count="1">1장</button>
+            <button type="button" class="seg-btn active" data-count="2">2장</button>
+            <button type="button" class="seg-btn" data-count="3">3장</button>
+          </div>
+
+          <div class="group-title-row" style="margin-top:4px;">
+            <label class="group-title">배치 축 (가로·세로 자동 적응)</label>
+            <div class="mini-seg">
+              <button type="button" class="mini-seg-btn active" data-axis="auto">자동</button>
+              <button type="button" class="mini-seg-btn" data-axis="row">좌우</button>
+              <button type="button" class="mini-seg-btn" data-axis="col">상하</button>
+            </div>
+          </div>
+
+          <div id="alignRow" class="group-title-row" style="display:none;">
+            <label class="group-title">단독 사진 정렬 (소형 포커스 시)</label>
+            <div class="mini-seg">
+              <button type="button" class="mini-seg-btn" data-align="left">좌</button>
+              <button type="button" class="mini-seg-btn active" data-align="center">중앙</button>
+              <button type="button" class="mini-seg-btn" data-align="right">우</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 사진 크기 조절 → 레이아웃 자동 변형 핵심 컨트롤 -->
+        <div id="sizeMorphGroup" class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">사진 크기 조절 (레이아웃 자동 변형)</label>
+            <button id="btnEqualWeights" class="btn-link" type="button">균등 크기로</button>
+          </div>
+          <p class="helper-text">각 사진의 크기를 키우거나 줄이면 페이지 분할 비율과 히어로 구조가 실시간으로 자동 변형됩니다.</p>
+          <div id="weightSlidersWrap" class="weight-sliders"></div>
+        </div>
+
+        <!-- 페이지 순서 / 관리 -->
+        <div id="pageOrderGroup" class="control-group">
+          <label class="group-title">현재 페이지 관리</label>
+          <div class="btn-row-3">
+            <button id="btnMovePageUp" class="btn btn-secondary btn-xs" type="button">↑ 앞으로</button>
+            <button id="btnMovePageDown" class="btn btn-secondary btn-xs" type="button">↓ 뒤로</button>
+            <button id="btnDeletePage" class="btn btn-danger-outline btn-xs" type="button">페이지 삭제</button>
+          </div>
+          <div class="btn-row-2" id="slotSwapRow">
+            <button id="btnSwapSlotPrev" class="btn btn-secondary btn-xs" type="button">선택 사진 ← 순서이동</button>
+            <button id="btnSwapSlotNext" class="btn btn-secondary btn-xs" type="button">선택 사진 → 순서이동</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 탭 2: 선택 사진 교체 & 미세조정 (시뮬레이터 기능 100% 계승) -->
+      <div id="tabPhoto" class="panel-body">
+        <div class="control-group">
+          <label class="group-title">현재 페이지 사진 슬롯 선택</label>
+          <div id="slotSelectBtns" class="seg-3"></div>
+        </div>
+
+        <div class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">선택 사진 미세조정</label>
+            <button id="btnResetSlot" class="btn-link" type="button">슬롯 초기화</button>
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-head"><span>확대 / 축소 (Zoom)</span><strong id="valZoom">100%</strong></div>
+            <input type="range" id="rangeZoom" min="100" max="240" step="1" value="100" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>가로 위치 (Pan X)</span><strong id="valPanX">50%</strong></div>
+            <input type="range" id="rangePanX" min="0" max="100" step="1" value="50" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>세로 위치 (Pan Y)</span><strong id="valPanY">50%</strong></div>
+            <input type="range" id="rangePanY" min="0" max="100" step="1" value="50" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>밝기 (Brightness)</span><strong id="valBright">100%</strong></div>
+            <input type="range" id="rangeBright" min="75" max="130" step="1" value="100" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>대비 (Contrast)</span><strong id="valContrast">100%</strong></div>
+            <input type="range" id="rangeContrast" min="75" max="135" step="1" value="100" />
+          </div>
+          <label class="check-item"><input type="checkbox" id="chkGrayscale" /> 흑백(B&amp;W) 에디토리얼 톤 적용</label>
+          <label class="check-item"><input type="checkbox" id="chkFitContain" checked /> 원본 비율 전체 보기 (잘림 방지)</label>
+        </div>
+
+        <div class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">사진 보관함 (클릭하여 슬롯 교체)</label>
+            <label class="btn-upload-inline">
+              + 사진 추가
+              <input type="file" id="inputPoolUpload" accept="image/*" multiple hidden />
+            </label>
+          </div>
+          <div id="poolDropzone" class="dropzone-box">
+            여기에 모델 사진 여러 장을 끌어다 놓으세요 (가로·세로 자동 인식)
+          </div>
+          <div id="poolActions" class="group-title-row" style="display:none;">
+            <button id="btnAutoFromPool" class="btn btn-secondary btn-xs" type="button">내 사진으로 앨범 자동 구성</button>
+            <button id="btnClearUploads" class="btn-link" type="button">업로드 비우기</button>
+          </div>
+          <div id="photoPoolGrid" class="photo-pool-grid"></div>
+          <p class="helper-text">기본 예시 10장(세로 6 · 가로 4)은 Wikimedia Commons 무료 라이선스입니다.</p>
+        </div>
+      </div>
+
+      <!-- 탭 3: 표지 메타정보(생략가능) · 전체 디자인 · 뒷표지 스펙 -->
+      <div id="tabCover" class="panel-body">
+        <div class="control-group">
+          <label class="group-title">첫장(표지) 정보 입력 — 빈칸 시 자동 생략</label>
+          <p class="helper-text">컨셉·모델·촬영자·촬영지 중 원하는 항목만 입력하세요. 비워두면 라벨과 구분선까지 깔끔하게 생략됩니다.</p>
+          <div class="field">
+            <label for="inCoverTitle">컨셉 타이틀 (Title)</label>
+            <input type="text" id="inCoverTitle" placeholder="예: MONOCHROME SILHOUETTE" />
+          </div>
+          <div class="field">
+            <label for="inCoverSub">컨셉 설명 / 부제 (생략가능)</label>
+            <input type="text" id="inCoverSub" placeholder="예: 2026 Winter Personal Portfolio" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="inCoverModel">모델 MODEL (생략)</label>
+              <input type="text" id="inCoverModel" placeholder="예: ALEX KIM" />
+            </div>
+            <div class="field">
+              <label for="inCoverPhoto">촬영자 PHOTO (생략)</label>
+              <input type="text" id="inCoverPhoto" placeholder="예: STUDIO SEOUL" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="inCoverLoc">촬영지 LOC (생략)</label>
+              <input type="text" id="inCoverLoc" placeholder="예: SEONGSU, SEOUL" />
+            </div>
+            <div class="field">
+              <label for="inCoverDate">촬영일/크레딧 (생략)</label>
+              <input type="text" id="inCoverDate" placeholder="예: 2026.12" />
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label class="group-title">앨범 전체 디자인 미세조정</label>
+          <div class="seg-3">
+            <button type="button" class="seg-btn active" data-theme="white">퓨어 화이트</button>
+            <button type="button" class="seg-btn" data-theme="ivory">웜 아이보리</button>
+            <button type="button" class="seg-btn" data-theme="black">매트 블랙</button>
+          </div>
+          <select id="selectFontStyle" class="full-select">
+            <option value="editorial">에디토리얼 세리프 (Palatino / Georgia)</option>
+            <option value="modern">모던 볼드 산세리프 (Segoe UI Bold)</option>
+            <option value="minimal">클래식 미니멀 라이트 (Segoe UI Light)</option>
+          </select>
+
+          <div class="slider-field">
+            <div class="slider-head"><span>표지 타이틀 크기</span><strong id="valTitleSize">100%</strong></div>
+            <input type="range" id="rangeTitleSize" min="70" max="140" step="2" value="100" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>타이틀 자간 (Tracking)</span><strong id="valTracking">100%</strong></div>
+            <input type="range" id="rangeTracking" min="40" max="180" step="5" value="100" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>페이지 외곽 여백</span><strong id="valPadding">100%</strong></div>
+            <input type="range" id="rangePadding" min="40" max="150" step="5" value="100" />
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>사진 간격 (Gap)</span><strong id="valGap">100%</strong></div>
+            <input type="range" id="rangeGap" min="30" max="180" step="5" value="100" />
+          </div>
+          <label class="check-item"><input type="checkbox" id="chkPageNum" checked /> 내지 하단 페이지 번호 표시 (02 / 06)</label>
+        </div>
+
+        <div class="control-group">
+          <label class="group-title">뒷표지 스펙·연락처 (뒷표지 ON 시 표시)</label>
+          <div class="field-row">
+            <div class="field"><label for="inSpecHeight">HEIGHT</label><input type="text" id="inSpecHeight" placeholder="176cm" /></div>
+            <div class="field"><label for="inSpecBwh">BUST/CHEST-W-H</label><input type="text" id="inSpecBwh" placeholder="33-24-35" /></div>
+            <div class="field"><label for="inSpecShoes">SHOES</label><input type="text" id="inSpecShoes" placeholder="245mm" /></div>
+            <div class="field"><label for="inSpecInsta">INSTAGRAM</label><input type="text" id="inSpecInsta" placeholder="@model.official" /></div>
+          </div>
+          <div class="field"><label for="inSpecContact">이메일 / 에이전시 연락처</label><input type="text" id="inSpecContact" placeholder="booking@agency.com" /></div>
+        </div>
+
+        <button id="btnResetAlbum" class="btn btn-danger-outline full-width" type="button">
+          앨범 전체를 기본 예시로 초기화
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 브라우저 네이티브 인쇄용 전체 페이지 컨테이너 -->
+  <div id="printAllPages" class="print-only"></div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast no-print" role="status" aria-live="polite"></div>
+
+  <script src="pdf-exporter.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

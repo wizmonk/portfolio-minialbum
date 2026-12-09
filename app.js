@@ -1,0 +1,1695 @@
+/* ============================================================
+   PORTFOLIO ZINE STUDIO — 모델 개인 포트폴리오 미니앨범 메인 로직 (UTF-8)
+   - 첫장(표지): 대표사진 + 컨셉/모델/촬영자/촬영지 (빈칸 자동 생략)
+   - 내지: 페이지당 1~3장, 가로·세로 자동 판별 + 사진 크기 조절 시 레이아웃 자동 변형
+   - 미세조정: 확대/위치 드래그/밝기/대비/흑백/원본비율 토글 + 테마/타이포/여백/간격
+   - PDF 출력: 순수 JS 다중 페이지 PDF 직접 생성 (150/300 DPI) + 프린터 인쇄
+   ============================================================ */
+
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'portfolio_zine_studio_v1';
+
+  // ==================== 무료 예시 사진 10장 (세로 6 + 가로 4 혼합) ====================
+  const SAMPLE_POOL = [
+    { id: 's01', src: 'samples/p01.jpg', file: 'p01.jpg', tag: '뷰티 메인', w: 800, h: 1200, isSample: true },
+    { id: 's02', src: 'samples/p02.jpg', file: 'p02.jpg', tag: '런웨이 코트', w: 800, h: 1200, isSample: true },
+    { id: 's03', src: 'samples/p03.jpg', file: 'p03.jpg', tag: '쿠튀르 와이드', w: 1200, h: 800, isSample: true },
+    { id: 's04', src: 'samples/p04.jpg', file: 'p04.jpg', tag: '컬러 런웨이', w: 800, h: 1200, isSample: true },
+    { id: 's05', src: 'samples/p05.jpg', file: 'p05.jpg', tag: '흑백 클로즈업', w: 800, h: 1200, isSample: true },
+    { id: 's06', src: 'samples/p06.jpg', file: 'p06.jpg', tag: '화이트 런웨이', w: 1200, h: 800, isSample: true },
+    { id: 's07', src: 'samples/p07.jpg', file: 'p07.jpg', tag: '화이트 스튜디오', w: 800, h: 1200, isSample: true },
+    { id: 's08', src: 'samples/p08.jpg', file: 'p08.jpg', tag: '내추럴 가로', w: 1200, h: 800, isSample: true },
+    { id: 's09', src: 'samples/p09.jpg', file: 'p09.jpg', tag: '스마일 백뷰', w: 800, h: 1200, isSample: true },
+    { id: 's10', src: 'samples/p10.jpg', file: 'p10.jpg', tag: '어텀 런웨이', w: 1200, h: 800, isSample: true },
+  ];
+
+  // 가상 좌표계 (A5/A4 정밀 비율)
+  const PAPER_SPECS = {
+    a5: { w: 1000, h: 1418.92, ptW: 419.53, ptH: 595.28, dpi150: [874, 1240], dpi300: [1748, 2480] },
+    a4: { w: 1000, h: 1414.29, ptW: 595.28, ptH: 841.89, dpi150: [1240, 1754], dpi300: [2480, 3508] },
+  };
+
+  function getOrientation(w, h) {
+    if (!w || !h) return 'P';
+    const r = w / h;
+    if (r > 1.18) return 'L';
+    if (r < 0.85) return 'P';
+    return 'S';
+  }
+
+  function orientLabel(o) {
+    return o === 'L' ? '가로' : o === 'P' ? '세로' : '정방';
+  }
+
+  function makeSlotFromPhoto(photo, defaultWeight = 60) {
+    return {
+      src: photo.src,
+      file: photo.file,
+      natW: photo.w || 800,
+      natH: photo.h || 1200,
+      weight: defaultWeight, // 크기 비중 (30 ~ 100) -> 조절 시 레이아웃 자동 변형!
+      zoom: 100,
+      panX: 50,
+      panY: 50,
+      brightness: 100,
+      contrast: 100,
+      grayscale: false,
+      fitContain: true,
+    };
+  }
+
+  function createDefaultPages(pool) {
+    const p = (i) => pool[i % pool.length];
+    return [
+      {
+        id: 'cover',
+        type: 'cover',
+        coverStyle: 'gallery', // 'gallery' | 'bleed' | 'split'
+        slots: [makeSlotFromPhoto(p(0), 86)],
+      },
+      {
+        id: 'p2',
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(p(1), 50), makeSlotFromPhoto(p(2), 50)], // 세로 + 가로 혼합 2장
+      },
+      {
+        id: 'p3',
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(p(5), 76), makeSlotFromPhoto(p(3), 48), makeSlotFromPhoto(p(4), 48)], // 가로 히어로 + 세로 2장 = 3장
+      },
+      {
+        id: 'p4',
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(p(7), 90)], // 가로 1장 단독 화보
+      },
+      {
+        id: 'p5',
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(p(6), 50), makeSlotFromPhoto(p(8), 50)], // 세로 2장
+      },
+      {
+        id: 'p6',
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(p(9), 86)], // 가로 1장 피날레
+      },
+    ];
+  }
+
+  function createDefaultState() {
+    return {
+      activePageIdx: 0,
+      activeSlotIdx: 0,
+      viewMode: 'single', // 'single' | 'spread'
+      paperFormat: 'a5',  // 'a5' | 'a4'
+      theme: 'white',     // 'white' | 'ivory' | 'black'
+      fontStyle: 'editorial',
+      titleSize: 100,
+      tracking: 100,
+      padding: 100,
+      gap: 100,
+      showPageNum: true,
+      includeBackCover: false,
+      coverMeta: {
+        title: 'MONOCHROME SILHOUETTE',
+        subtitle: '2026 Personal Editorial Lookbook',
+        model: 'ALEX KIM',
+        photographer: 'STUDIO SEOUL',
+        location: 'SEONGSU, SEOUL',
+        date: '2026.12',
+      },
+      backSpec: {
+        height: '176cm',
+        bwh: '33-24-35',
+        shoes: '245mm',
+        insta: '@model.official',
+        contact: 'booking@studio.com',
+      },
+      pages: createDefaultPages(SAMPLE_POOL),
+    };
+  }
+
+  let state = loadState();
+  let userUploads = []; // { id, src, file, tag, w, h, isSample: false }
+  let pageIdSeq = 100;
+
+  function loadState() {
+    const def = createDefaultState();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return def;
+      const parsed = JSON.parse(raw);
+      // blob URL이 포함된 페이지는 안전하게 기본 샘플로 복원
+      let safePages = def.pages;
+      if (Array.isArray(parsed.pages) && parsed.pages.length >= 2) {
+        const hasBlob = parsed.pages.some((pg) =>
+          (pg.slots || []).some((s) => s.src && (s.src.startsWith('blob:') || s.src.startsWith('data:')))
+        );
+        if (!hasBlob) safePages = parsed.pages;
+      }
+      return {
+        ...def,
+        ...parsed,
+        coverMeta: { ...def.coverMeta, ...(parsed.coverMeta || {}) },
+        backSpec: { ...def.backSpec, ...(parsed.backSpec || {}) },
+        pages: safePages,
+      };
+    } catch {
+      return def;
+    }
+  }
+
+  function saveState() {
+    try {
+      const copy = JSON.parse(JSON.stringify(state));
+      const hasBlob = copy.pages.some((pg) =>
+        (pg.slots || []).some((s) => s.src && (s.src.startsWith('blob:') || s.src.startsWith('data:')))
+      );
+      if (hasBlob) copy.pages = undefined;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+    } catch {
+      // 무시
+    }
+  }
+
+  function getAllPoolPhotos() {
+    return [...userUploads, ...SAMPLE_POOL];
+  }
+
+  function getDisplayPages() {
+    const list = [...state.pages];
+    if (state.includeBackCover) {
+      list.push({ id: 'backcover', type: 'backcover', slots: [] });
+    }
+    return list;
+  }
+
+  // ==================== 핵심: 가로·세로 자동 적응 + 크기 연동 변형 레이아웃 엔진 ====================
+  /**
+   * 가상 페이지(W x H) 안에서 현재 내지 페이지의 각 슬롯 좌표 [{x,y,w,h}]와
+   * 실시간 변형 라벨을 계산 (DOM과 PDF Canvas 100% 단일 소스 공유!)
+   */
+  function computeInnerPageLayout(page, W, H, padPct, gapPct, reserveFooter) {
+    const pad = Math.round(W * 0.062 * (padPct / 100));
+    const gap = Math.round(W * 0.024 * (gapPct / 100));
+    const footH = reserveFooter ? Math.round(H * 0.045) : 0;
+
+    const x0 = pad;
+    const y0 = pad;
+    const iw = W - pad * 2;
+    const ih = H - pad * 2 - footH;
+    const slots = page.slots || [];
+    const n = slots.length;
+
+    if (n === 0) return { rects: [], label: '빈 페이지' };
+
+    const orients = slots.map((s) => getOrientation(s.natW, s.natH));
+    const ratios = slots.map((s) => (s.natW && s.natH ? s.natW / s.natH : 0.667));
+    const weights = slots.map((s) => clamp(Number(s.weight || 60), 30, 100));
+
+    // Helper: 박스 안에 사진의 자연 비율을 최대한 존중하는 sub-rect 맞춤 (여백 미학)
+    function fitBoxToRatio(bx, by, bw, bh, targetRatio, scaleFactor = 1.0, align = 'center') {
+      const sw = bw * scaleFactor;
+      const sh = bh * scaleFactor;
+      let rw, rh;
+      if (sw / sh > targetRatio) {
+        rh = sh;
+        rw = sh * targetRatio;
+      } else {
+        rw = sw;
+        rh = sw / targetRatio;
+      }
+      const rx = align === 'left' ? bx : align === 'right' ? bx + (bw - rw) : bx + (bw - rw) / 2;
+      const ry = by + (bh - rh) / 2;
+      return { x: rx, y: ry, w: rw, h: rh };
+    }
+
+    // ---------- 1장 레이아웃 (크기 슬라이더 55~100% -> 3단계 자동 변형) ----------
+    if (n === 1) {
+      const sz = clamp(weights[0], 50, 100);
+      if (sz >= 98) {
+        return {
+          rects: [{ x: 0, y: 0, w: W, h: H }],
+          label: `풀블리드 전면 (1장 · ${orientLabel(orients[0])})`,
+        };
+      }
+      if (sz >= 76) {
+        const sc = 0.72 + ((sz - 76) / 22) * 0.28; // 0.72 ~ 1.0
+        const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, 'center');
+        return {
+          rects: [rect],
+          label: `갤러리 여백형 (1장 · ${orientLabel(orients[0])})`,
+        };
+      }
+      const sc = 0.48 + ((sz - 50) / 26) * 0.24; // 0.48 ~ 0.72
+      const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, page.align || 'center');
+      return {
+        rects: [rect],
+        label: `아틀리에 포커스형 (1장 · ${orientLabel(orients[0])})`,
+      };
+    }
+
+    // ---------- 2장 레이아웃 (가로·세로 자동 판별 + 크기 비중 변형) ----------
+    if (n === 2) {
+      const w0 = weights[0];
+      const w1 = weights[1];
+      const split = clamp(w0 / (w0 + w1), 0.28, 0.72);
+      const isAsym = Math.abs(split - 0.5) >= 0.11;
+
+      // 축 자동 판별: L+L -> 상하(col), P+P -> 좌우(row), 혼합(L+P) -> 큰 쪽이 가로이거나 기본 상하(col)
+      let axis = page.axis || 'auto';
+      if (axis === 'auto') {
+        if (orients[0] === 'L' && orients[1] === 'L') axis = 'col';
+        else if (orients[0] === 'P' && orients[1] === 'P') axis = 'row';
+        else {
+          // 가로+세로 혼합: 한쪽이 크게 강조되면서 세로면 좌우, 아니면 상하 매거진 분할
+          if ((split >= 0.62 && orients[0] === 'P') || (split <= 0.38 && orients[1] === 'P')) {
+            axis = 'row';
+          } else {
+            axis = 'col';
+          }
+        }
+      }
+
+      if (axis === 'col') {
+        // 상·하 분할
+        const h0 = (ih - gap) * split;
+        const h1 = ih - gap - h0;
+        let r0 = { x: x0, y: y0, w: iw, h: h0 };
+        let r1 = { x: x0, y: y0 + h0 + gap, w: iw, h: h1 };
+
+        // 비대칭 변형: 작은 쪽 사진이 세로형이면 우아한 인셋 정렬로 변형!
+        if (isAsym) {
+          if (split > 0.5 && orients[1] !== 'L') {
+            r1 = fitBoxToRatio(x0, y0 + h0 + gap, iw, h1, ratios[1], 1.0, 'right');
+          } else if (split < 0.5 && orients[0] !== 'L') {
+            r0 = fitBoxToRatio(x0, y0, iw, h0, ratios[0], 1.0, 'left');
+          }
+        }
+        return {
+          rects: [r0, r1],
+          label: isAsym
+            ? `상·하 비대칭 히어로 (${Math.round(split * 100)}:${Math.round((1 - split) * 100)})`
+            : `상·하 균형 2단 (${orientLabel(orients[0])}+${orientLabel(orients[1])})`,
+        };
+      } else {
+        // 좌·우 분할
+        const col0W = (iw - gap) * split;
+        const col1W = iw - gap - col0W;
+        let r0 = { x: x0, y: y0, w: col0W, h: ih };
+        let r1 = { x: x0 + col0W + gap, y: y0, w: col1W, h: ih };
+
+        // 비대칭일 때 작은 쪽 높이를 자연스럽게 줄여 매거진 여백감 형성
+        if (isAsym) {
+          if (split > 0.5) {
+            const subH = ih * 0.68;
+            r1 = { x: x0 + col0W + gap, y: y0 + (ih - subH) * 0.5, w: col1W, h: subH };
+          } else {
+            const subH = ih * 0.68;
+            r0 = { x: x0, y: y0 + (ih - subH) * 0.5, w: col0W, h: subH };
+          }
+        }
+        return {
+          rects: [r0, r1],
+          label: isAsym
+            ? `좌·우 비대칭 히어로 (${Math.round(split * 100)}:${Math.round((1 - split) * 100)})`
+            : `좌·우 균형 2열 (${orientLabel(orients[0])}+${orientLabel(orients[1])})`,
+        };
+      }
+    }
+
+    // ---------- 3장 레이아웃 (크기 비중에 따라 4가지 구조로 실시간 자동 변형!) ----------
+    const maxW = Math.max(...weights);
+    const minW = Math.min(...weights);
+    const diff = maxW - minW;
+    const domIdx = weights.indexOf(maxW);
+    const landCount = orients.filter((o) => o === 'L').length;
+    const portCount = orients.filter((o) => o === 'P').length;
+    const axisPref = page.axis || 'auto';
+
+    // 케이스 1: 균등 크기 (차이 < 15) -> 세로 많으면 3열 트립틱, 가로 많으면 3단 스트립, 혼합이면 상단1+하단2
+    if (diff < 15) {
+      if (axisPref === 'col' || (axisPref === 'auto' && landCount >= 2)) {
+        const bh = (ih - gap * 2) / 3;
+        return {
+          rects: [
+            { x: x0, y: y0, w: iw, h: bh },
+            { x: x0, y: y0 + bh + gap, w: iw, h: bh },
+            { x: x0, y: y0 + (bh + gap) * 2, w: iw, h: bh },
+          ],
+          label: '3단 필름 스트립 (가로 최적화)',
+        };
+      }
+      if (axisPref === 'row' || (axisPref === 'auto' && portCount === 3)) {
+        const bw = (iw - gap * 2) / 3;
+        const th = Math.min(ih, bw * 1.65);
+        const ty = y0 + (ih - th) / 2;
+        return {
+          rects: [
+            { x: x0, y: ty, w: bw, h: th },
+            { x: x0 + bw + gap, y: ty, w: bw, h: th },
+            { x: x0 + (bw + gap) * 2, y: ty, w: bw, h: th },
+          ],
+          label: '3열 균등 트립틱 (세로 최적화)',
+        };
+      }
+      // 가로·세로 혼합 균등: 상단 1 + 하단 2
+      const topH = (ih - gap) * 0.48;
+      const botH = ih - gap - topH;
+      const halfW = (iw - gap) / 2;
+      return {
+        rects: [
+          { x: x0, y: y0, w: iw, h: topH },
+          { x: x0, y: y0 + topH + gap, w: halfW, h: botH },
+          { x: x0 + halfW + gap, y: y0 + topH + gap, w: halfW, h: botH },
+        ],
+        label: '균형 1+2 혼합 그리드',
+      };
+    }
+
+    // 크기 비중에 따른 히어로 비율 계산 (0.48 ~ 0.68)
+    const otherAvg = (weights.reduce((a, b) => a + b, 0) - maxW) / 2;
+    const heroRatio = clamp(maxW / (maxW + otherAvg * 1.15), 0.48, 0.68);
+    const subRatio = 1 - heroRatio;
+    const domOrient = orients[domIdx];
+    const useTopBottom = axisPref === 'col' || (axisPref === 'auto' && domOrient === 'L');
+
+    // 케이스 2: 1번 사진 강조 -> 상단 대형 1 + 하단 2 (가로) OR 좌측 대형 1 + 우측 상하 2 (세로)
+    if (domIdx === 0) {
+      if (useTopBottom) {
+        const hTop = (ih - gap) * heroRatio;
+        const hBot = ih - gap - hTop;
+        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+        const wB1 = (iw - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: iw, h: hTop },
+            { x: x0, y: y0 + hTop + gap, w: wB1, h: hBot },
+            { x: x0 + wB1 + gap, y: y0 + hTop + gap, w: iw - gap - wB1, h: hBot },
+          ],
+          label: `자동 변형 · 상단 히어로 1 + 하단 2 (${Math.round(heroRatio * 100)}%)`,
+        };
+      } else {
+        const wLeft = (iw - gap) * heroRatio;
+        const wRight = iw - gap - wLeft;
+        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+        const hR1 = (ih - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wLeft, h: ih },
+            { x: x0 + wLeft + gap, y: y0, w: wRight, h: hR1 },
+            { x: x0 + wLeft + gap, y: y0 + hR1 + gap, w: wRight, h: ih - gap - hR1 },
+          ],
+          label: `자동 변형 · 좌측 히어로 1 + 우측 2 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+    }
+
+    // 케이스 3: 3번 사진 강조 -> 상단 2 + 하단 대형 1 (가로) OR 좌측 상하 2 + 우측 대형 1 (세로)
+    if (domIdx === 2) {
+      if (useTopBottom) {
+        const hBot = (ih - gap) * heroRatio;
+        const hTop = ih - gap - hBot;
+        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+        const wT1 = (iw - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wT1, h: hTop },
+            { x: x0 + wT1 + gap, y: y0, w: iw - gap - wT1, h: hTop },
+            { x: x0, y: y0 + hTop + gap, w: iw, h: hBot },
+          ],
+          label: `자동 변형 · 상단 2 + 하단 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+        };
+      } else {
+        const wRight = (iw - gap) * heroRatio;
+        const wLeft = iw - gap - wRight;
+        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+        const hL1 = (ih - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wLeft, h: hL1 },
+            { x: x0, y: y0 + hL1 + gap, w: wLeft, h: ih - gap - hL1 },
+            { x: x0 + wLeft + gap, y: y0, w: wRight, h: ih },
+          ],
+          label: `자동 변형 · 좌측 2 + 우측 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+    }
+
+    // 케이스 4: 2번 사진(중앙) 강조 -> 중앙 스태거드 에디토리얼
+    const midH = (ih - gap * 2) * clamp(heroRatio, 0.44, 0.56);
+    const sideH = (ih - gap * 2 - midH) / 2;
+    const flankW = iw * 0.64;
+    return {
+      rects: [
+        { x: x0, y: y0, w: flankW, h: sideH },
+        { x: x0, y: y0 + sideH + gap, w: iw, h: midH },
+        { x: x0 + (iw - flankW), y: y0 + sideH + gap + midH + gap, w: flankW, h: sideH },
+      ],
+      label: `자동 변형 · 중앙 포커스 스태거드 (${Math.round(heroRatio * 100)}%)`,
+    };
+  }
+
+  /**
+   * 표지(1p) 사진 영역 계산 (DOM & PDF 공유)
+   */
+  function computeCoverLayout(page, W, H, padPct) {
+    const pad = Math.round(W * 0.065 * (padPct / 100));
+    const slot = page.slots[0];
+    const ratio = slot && slot.natW && slot.natH ? slot.natW / slot.natH : 0.667;
+    const style = page.coverStyle || 'gallery';
+    const hasAnyText = hasCoverMetaText();
+
+    if (style === 'bleed') {
+      return {
+        photoRect: { x: 0, y: 0, w: W, h: H },
+        label: '표지 · 풀블리드 매거진형',
+      };
+    }
+    if (style === 'split') {
+      const topH = hasAnyText ? Math.round(H * 0.27) : pad;
+      const availW = W - pad * 2;
+      const availH = H - topH - pad;
+      return {
+        photoRect: { x: pad, y: topH, w: availW, h: availH },
+        label: '표지 · 타이포 스플릿형',
+      };
+    }
+    // 기본: gallery (가로·세로 원본 비율 유지 + 하단 크레딧 여백)
+    const botH = hasAnyText ? Math.round(H * 0.23) : pad;
+    const availW = W - pad * 2;
+    const availH = H - pad - botH;
+    const sz = clamp((slot ? slot.weight : 86) / 100, 0.55, 1.0);
+    const sw = availW * sz;
+    const sh = availH * sz;
+    let rw, rh;
+    if (sw / sh > ratio) {
+      rh = sh;
+      rw = sh * ratio;
+    } else {
+      rw = sw;
+      rh = sw / ratio;
+    }
+    return {
+      photoRect: {
+        x: pad + (availW - rw) / 2,
+        y: pad + (availH - rh) / 2,
+        w: rw,
+        h: rh,
+      },
+      label: '표지 · 갤러리 프레임형',
+    };
+  }
+
+  function hasCoverMetaText() {
+    const c = state.coverMeta;
+    return Boolean(
+      (c.title || '').trim() ||
+      (c.subtitle || '').trim() ||
+      (c.model || '').trim() ||
+      (c.photographer || '').trim() ||
+      (c.location || '').trim() ||
+      (c.date || '').trim()
+    );
+  }
+
+  function getCoverCreditPairs() {
+    const c = state.coverMeta;
+    const pairs = [];
+    if (c.model && c.model.trim()) pairs.push(['MODEL', c.model.trim()]);
+    if (c.photographer && c.photographer.trim()) pairs.push(['PHOTO', c.photographer.trim()]);
+    if (c.location && c.location.trim()) pairs.push(['LOCATION', c.location.trim()]);
+    if (c.date && c.date.trim()) pairs.push(['CREDIT', c.date.trim()]);
+    return pairs;
+  }
+
+  // ==================== DOM 페이지 렌더링 ====================
+  function buildPageElement(page, pageIdx, totalPages, isInteractive, isActivePage) {
+    const spec = PAPER_SPECS[state.paperFormat];
+    const W = spec.w;
+    const H = spec.h;
+
+    const el = document.createElement('div');
+    el.className = `album-page format-${state.paperFormat} theme-${state.theme} font-${state.fontStyle} ${isActivePage ? 'is-active-page' : ''}`;
+    el.style.setProperty('--title-scale', (state.titleSize / 100).toFixed(2));
+    el.style.setProperty('--track-scale', (state.tracking / 100).toFixed(2));
+
+    if (isInteractive && !isActivePage) {
+      el.style.cursor = 'pointer';
+      el.addEventListener('click', () => {
+        state.activePageIdx = pageIdx;
+        state.activeSlotIdx = 0;
+        renderAll();
+      });
+    }
+
+    // 1) 표지 페이지
+    if (page.type === 'cover') {
+      const { photoRect } = computeCoverLayout(page, W, H, state.padding);
+      const slot = page.slots[0];
+      const slotEl = createSlotElement(slot, photoRect, W, H, 0, isInteractive && isActivePage, page.coverStyle === 'bleed');
+      el.appendChild(slotEl);
+
+      if (page.coverStyle === 'bleed' && hasCoverMetaText()) {
+        const scrim = document.createElement('div');
+        scrim.className = 'cover-scrim';
+        el.appendChild(scrim);
+      }
+
+      if (hasCoverMetaText()) {
+        const c = state.coverMeta;
+        const credits = getCoverCreditPairs();
+        const tb = document.createElement('div');
+        const posCls = page.coverStyle === 'split' ? 'pos-top' : 'pos-bottom';
+        const lightCls = page.coverStyle === 'bleed' ? 'is-light' : '';
+        tb.className = `cover-text-block ${posCls} ${lightCls}`;
+        tb.innerHTML = `
+          ${c.title && c.title.trim() ? `<div class="cover-title">${escapeHtml(c.title.trim())}</div>` : ''}
+          ${c.subtitle && c.subtitle.trim() ? `<div class="cover-sub">${escapeHtml(c.subtitle.trim())}</div>` : ''}
+          ${credits.length ? `<div class="cover-credits">${credits.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
+        `;
+        el.appendChild(tb);
+      }
+      return el;
+    }
+
+    // 2) 선택적 뒷표지 페이지
+    if (page.type === 'backcover') {
+      const bs = state.backSpec;
+      const c = state.coverMeta;
+      const statsArr = [];
+      if (bs.height && bs.height.trim()) statsArr.push(['HEIGHT', bs.height.trim()]);
+      if (bs.bwh && bs.bwh.trim()) statsArr.push(['3-SIZE', bs.bwh.trim()]);
+      if (bs.shoes && bs.shoes.trim()) statsArr.push(['SHOES', bs.shoes.trim()]);
+      const credits = getCoverCreditPairs();
+      const contactLines = [bs.insta, bs.contact].map((x) => (x || '').trim()).filter(Boolean);
+
+      const inner = document.createElement('div');
+      inner.className = 'backcover-inner';
+      inner.innerHTML = `
+        <div class="backcover-title">${escapeHtml((c.model || c.title || 'PORTFOLIO').trim())}</div>
+        <div class="backcover-divider"></div>
+        ${statsArr.length ? `<div class="backcover-stats">${statsArr.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
+        <div class="backcover-credits">
+          ${credits.map(([k, v]) => `<div>${k} · ${escapeHtml(v)}</div>`).join('')}
+          ${contactLines.map((line) => `<div><strong>${escapeHtml(line)}</strong></div>`).join('')}
+        </div>
+      `;
+      el.appendChild(inner);
+      return el;
+    }
+
+    // 3) 내지 페이지 (1~3장 적응형 변형 레이아웃)
+    const { rects } = computeInnerPageLayout(page, W, H, state.padding, state.gap, state.showPageNum);
+    rects.forEach((rect, sIdx) => {
+      const slot = page.slots[sIdx];
+      if (!slot) return;
+      const slotEl = createSlotElement(slot, rect, W, H, sIdx, isInteractive && isActivePage, false);
+      el.appendChild(slotEl);
+    });
+
+    if (state.showPageNum) {
+      const foot = document.createElement('div');
+      foot.className = 'page-number-foot';
+      foot.textContent = `${String(pageIdx + 1).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}`;
+      el.appendChild(foot);
+    }
+
+    return el;
+  }
+
+  function createSlotElement(slot, rect, W, H, sIdx, interactive, forceCover) {
+    const div = document.createElement('div');
+    const isCover = forceCover || slot.fitContain === false;
+    div.className = `album-slot ${isCover ? 'fit-cover' : ''} ${interactive && state.activeSlotIdx === sIdx ? 'is-selected' : ''}`;
+    div.style.left = `${(rect.x / W) * 100}%`;
+    div.style.top = `${(rect.y / H) * 100}%`;
+    div.style.width = `${(rect.w / W) * 100}%`;
+    div.style.height = `${(rect.h / H) * 100}%`;
+
+    const img = document.createElement('img');
+    img.src = slot.src;
+    img.alt = `사진 ${sIdx + 1}`;
+    img.style.objectPosition = `${slot.panX}% ${slot.panY}%`;
+    const sc = (slot.zoom || 100) / 100;
+    const tx = (50 - slot.panX) * (sc - 1) * 0.65;
+    const ty = (50 - slot.panY) * (sc - 1) * 0.65;
+    img.style.transform = `translate(${tx}%, ${ty}%) scale(${sc})`;
+    img.style.filter = `brightness(${slot.brightness}%) contrast(${slot.contrast}%) grayscale(${slot.grayscale ? 100 : 0}%)`;
+    div.appendChild(img);
+
+    if (interactive) {
+      const pill = document.createElement('span');
+      pill.className = 'slot-pill';
+      pill.textContent = `사진 ${sIdx + 1} · ${orientLabel(getOrientation(slot.natW, slot.natH))}`;
+      div.appendChild(pill);
+      attachSlotDrag(div, sIdx);
+    }
+    return div;
+  }
+
+  function attachSlotDrag(el, sIdx) {
+    let dragging = false, sx = 0, sy = 0, ox = 50, oy = 50, moved = false;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.activeSlotIdx = sIdx;
+      renderStage();
+      syncInspector();
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots[sIdx];
+      if (!s) return;
+      dragging = true; moved = false;
+      sx = e.clientX; sy = e.clientY; ox = s.panX; oy = s.panY;
+      try { el.setPointerCapture(e.pointerId); } catch {}
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+      if (!moved) return;
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots[sIdx];
+      if (!s) return;
+      const r = el.getBoundingClientRect();
+      s.panX = clamp(Math.round(ox - (dx / r.width) * 90), 0, 100);
+      s.panY = clamp(Math.round(oy - (dy / r.height) * 90), 0, 100);
+      const img = el.querySelector('img');
+      if (img) {
+        img.style.objectPosition = `${s.panX}% ${s.panY}%`;
+        const sc = (s.zoom || 100) / 100;
+        img.style.transform = `translate(${(50 - s.panX) * (sc - 1) * 0.65}%, ${(50 - s.panY) * (sc - 1) * 0.65}%) scale(${sc})`;
+      }
+      syncPhotoSlidersOnly();
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      saveState();
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+
+  // ==================== 스마트 자동 페이지 구성 (10장 내외 최적 배분) ====================
+  function autoPaginateFromPool(pool) {
+    if (!pool.length) return;
+    const pages = [
+      {
+        id: 'cover',
+        type: 'cover',
+        coverStyle: state.pages[0] ? state.pages[0].coverStyle : 'gallery',
+        slots: [makeSlotFromPhoto(pool[0], 86)],
+      },
+    ];
+    const rest = pool.slice(1);
+    let idx = 0;
+    let patternStep = 0;
+    // 리듬감 있는 화보 흐름: 2장 -> 3장 -> 1장 -> 2장 -> 1장 ...
+    const pattern = [2, 3, 1, 2, 1, 2, 3];
+
+    while (idx < rest.length) {
+      const remain = rest.length - idx;
+      let take = pattern[patternStep % pattern.length];
+      if (remain <= take) take = remain;
+      else if (remain - take === 1 && take === 3) take = 2; // 마지막 1장 고립 방지 균형
+      const chunk = rest.slice(idx, idx + take);
+      const slots = chunk.map((ph, ci) => {
+        // 3장 중 가로 사진이 첫 번째면 강조(76)로 자동 연출!
+        const isFirstLandHero = take === 3 && ci === 0 && getOrientation(ph.w, ph.h) === 'L';
+        const defW = take === 1 ? 88 : isFirstLandHero ? 76 : 50;
+        return makeSlotFromPhoto(ph, defW);
+      });
+      pages.push({
+        id: `auto_${++pageIdSeq}`,
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots,
+      });
+      idx += take;
+      patternStep++;
+    }
+
+    state.pages = pages;
+    state.activePageIdx = 0;
+    state.activeSlotIdx = 0;
+    saveState();
+    renderAll();
+    showToast(`사진 ${pool.length}장의 가로·세로 비율을 분석해 ${pages.length}페이지 미니앨범을 자동 구성했습니다.`);
+  }
+
+  // ==================== 다중 사진 업로드 (자연 가로/세로 크기 자동 측정!) ====================
+  function loadFileDimensions(file) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        resolve({
+          id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          src: url,
+          file: file.name,
+          tag: file.name.replace(/\.[^.]+$/, '').slice(0, 12) || '내 사진',
+          w: img.naturalWidth || 800,
+          h: img.naturalHeight || 1200,
+          isSample: false,
+        });
+      };
+      img.onerror = () => {
+        resolve({ id: `u_${Date.now()}`, src: url, file: file.name, tag: file.name.slice(0, 12), w: 800, h: 1200, isSample: false });
+      };
+      img.src = url;
+    });
+  }
+
+  async function handleUploadedFiles(fileList, autoBuild) {
+    const files = Array.from(fileList || []).filter((f) => f.type && f.type.startsWith('image/'));
+    if (!files.length) {
+      showToast('이미지 파일(JPG, PNG, WebP)을 선택해 주세요.');
+      return;
+    }
+    const wasEmpty = userUploads.length === 0;
+    const loaded = await Promise.all(files.map(loadFileDimensions));
+    userUploads = [...userUploads, ...loaded];
+
+    if (autoBuild && (wasEmpty || loaded.length >= 3)) {
+      autoPaginateFromPool(userUploads);
+    } else if (loaded.length === 1) {
+      const pg = getDisplayPages()[state.activePageIdx];
+      if (pg && pg.slots && pg.slots[state.activeSlotIdx]) {
+        applyPhotoToSlot(pg.slots[state.activeSlotIdx], loaded[0]);
+      }
+      renderAll();
+      showToast(`"${loaded[0].file}" (${orientLabel(getOrientation(loaded[0].w, loaded[0].h))}) 사진을 적용했습니다.`);
+    } else {
+      renderAll();
+      showToast(`내 사진 ${loaded.length}장을 보관함에 추가했습니다.`);
+    }
+  }
+
+  function applyPhotoToSlot(slot, photo) {
+    slot.src = photo.src;
+    slot.file = photo.file;
+    slot.natW = photo.w;
+    slot.natH = photo.h;
+    slot.zoom = 100;
+    slot.panX = 50;
+    slot.panY = 50;
+    slot.fitContain = true;
+    saveState();
+  }
+
+  // ==================== 화면 전체 동기화 ====================
+  function renderAll() {
+    const pages = getDisplayPages();
+    state.activePageIdx = clamp(state.activePageIdx, 0, pages.length - 1);
+    const curPage = pages[state.activePageIdx];
+    if (curPage.slots && curPage.slots.length > 0) {
+      state.activeSlotIdx = clamp(state.activeSlotIdx, 0, curPage.slots.length - 1);
+    } else {
+      state.activeSlotIdx = 0;
+    }
+
+    renderPageRail(pages);
+    renderStage();
+    syncInspector();
+  }
+
+  function renderPageRail(pages) {
+    document.getElementById('pageCountLabel').textContent = String(pages.length);
+    document.getElementById('chkBackCover').checked = Boolean(state.includeBackCover);
+
+    const pool = getAllPoolPhotos();
+    const pCnt = pool.filter((x) => getOrientation(x.w, x.h) !== 'L').length;
+    const lCnt = pool.length - pCnt;
+    document.getElementById('photoPoolSummary').textContent = userUploads.length
+      ? `내 사진 ${userUploads.length}장 + 예시 10장`
+      : `무료 예시 10장 (세로 ${pCnt} · 가로 ${lCnt})`;
+
+    const list = document.getElementById('pageList');
+    list.innerHTML = '';
+    pages.forEach((pg, idx) => {
+      const item = document.createElement('div');
+      item.className = `page-thumb-item ${idx === state.activePageIdx ? 'active' : ''}`;
+
+      const mini = document.createElement('div');
+      mini.className = `page-mini-preview ${pg.type === 'backcover' ? 'is-backcover' : ''}`;
+      if (pg.type === 'backcover') {
+        mini.textContent = 'END';
+      } else {
+        const cnt = pg.slots.length;
+        mini.style.gridTemplateColumns = cnt === 1 ? '1fr' : '1fr 1fr';
+        pg.slots.forEach((s) => {
+          const im = document.createElement('img');
+          im.src = s.src;
+          mini.appendChild(im);
+        });
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'page-thumb-meta';
+      const title = pg.type === 'cover' ? `P1 · 표지` : pg.type === 'backcover' ? `P${idx + 1} · 뒷표지` : `P${idx + 1} · 내지`;
+      const sub =
+        pg.type === 'cover'
+          ? '대표 1컷 + 메타'
+          : pg.type === 'backcover'
+          ? '스펙 · 연락처'
+          : `${pg.slots.length}장 (${pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH))).join('·')})`;
+      meta.innerHTML = `<span class="page-thumb-title">${title}</span><span class="page-thumb-sub">${sub}</span>`;
+
+      item.appendChild(mini);
+      item.appendChild(meta);
+      item.addEventListener('click', () => {
+        state.activePageIdx = idx;
+        state.activeSlotIdx = 0;
+        renderAll();
+      });
+      list.appendChild(item);
+    });
+  }
+
+  function renderStage() {
+    const pages = getDisplayPages();
+    const curIdx = state.activePageIdx;
+    const curPage = pages[curIdx];
+    const spec = PAPER_SPECS[state.paperFormat];
+
+    // 상단 인디케이터 및 변형 레이아웃 배지
+    const typeText = curPage.type === 'cover' ? '표지' : curPage.type === 'backcover' ? '뒷표지' : `내지 (${curPage.slots.length}장)`;
+    document.getElementById('stagePageIndicator').textContent = `${curIdx + 1} / ${pages.length} · ${typeText}`;
+
+    const badge = document.getElementById('adaptiveLayoutBadge');
+    if (curPage.type === 'cover') {
+      badge.textContent = computeCoverLayout(curPage, spec.w, spec.h, state.padding).label;
+    } else if (curPage.type === 'backcover') {
+      badge.textContent = '뒷표지 · 스펙 및 크레딧';
+    } else {
+      badge.textContent = computeInnerPageLayout(curPage, spec.w, spec.h, state.padding, state.gap, state.showPageNum).label;
+    }
+
+    document.getElementById('btnViewSingle').classList.toggle('active', state.viewMode === 'single');
+    document.getElementById('btnViewSpread').classList.toggle('active', state.viewMode === 'spread');
+    document.getElementById('selectPaperFormat').value = state.paperFormat;
+
+    const vp = document.getElementById('stageViewport');
+    const mLeft = document.getElementById('stageMountLeft');
+    const mRight = document.getElementById('stageMountRight');
+    mLeft.innerHTML = '';
+    mRight.innerHTML = '';
+
+    if (state.viewMode === 'spread' && pages.length >= 2) {
+      vp.className = 'stage-viewport spread';
+      // 펼침면: 표지(0)는 단독, 내지부터 (1,2), (3,4) 짝 표시
+      let leftIdx = curIdx;
+      let rightIdx = -1;
+      if (curIdx === 0) {
+        leftIdx = 0;
+        rightIdx = 1;
+      } else {
+        leftIdx = curIdx % 2 === 1 ? curIdx : curIdx - 1;
+        rightIdx = leftIdx + 1 < pages.length ? leftIdx + 1 : -1;
+      }
+      mLeft.appendChild(buildPageElement(pages[leftIdx], leftIdx, pages.length, true, leftIdx === curIdx));
+      if (rightIdx >= 0) {
+        mRight.style.display = 'block';
+        mRight.appendChild(buildPageElement(pages[rightIdx], rightIdx, pages.length, true, rightIdx === curIdx));
+      } else {
+        mRight.style.display = 'none';
+      }
+    } else {
+      vp.className = 'stage-viewport single';
+      mLeft.appendChild(buildPageElement(curPage, curIdx, pages.length, true, true));
+      mRight.style.display = 'none';
+    }
+  }
+
+  function syncInspector() {
+    const pages = getDisplayPages();
+    const pg = pages[state.activePageIdx];
+    const isCover = pg.type === 'cover';
+    const isBack = pg.type === 'backcover';
+    const isInner = pg.type === 'inner';
+
+    // 탭 1: 페이지·변형
+    document.getElementById('coverLayoutBox').style.display = isCover ? 'flex' : 'none';
+    document.getElementById('innerLayoutBox').style.display = isInner ? 'flex' : 'none';
+    document.getElementById('sizeMorphGroup').style.display = isBack ? 'none' : 'flex';
+    document.getElementById('pageOrderGroup').style.display = isInner ? 'flex' : 'none';
+
+    if (isCover) {
+      document.querySelectorAll('[data-cover-style]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.coverStyle === pg.coverStyle);
+      });
+    }
+
+    if (isInner) {
+      const cnt = pg.slots.length;
+      document.querySelectorAll('[data-count]').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.count) === cnt);
+      });
+      document.querySelectorAll('[data-axis]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.axis === (pg.axis || 'auto'));
+      });
+      document.getElementById('alignRow').style.display = cnt === 1 ? 'flex' : 'none';
+      document.querySelectorAll('[data-align]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.align === (pg.align || 'center'));
+      });
+      document.getElementById('slotSwapRow').style.display = cnt > 1 ? 'grid' : 'none';
+
+      const oCounts = pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH)));
+      document.getElementById('pageOrientSummary').textContent = oCounts.join(' + ');
+    }
+
+    // 사진 크기 조절 슬라이더(변형 엔진 직접 제어!)
+    const wWrap = document.getElementById('weightSlidersWrap');
+    wWrap.innerHTML = '';
+    if (!isBack) {
+      pg.slots.forEach((s, idx) => {
+        const minV = pg.slots.length === 1 ? 50 : 30;
+        const card = document.createElement('div');
+        card.className = `weight-card ${idx === state.activeSlotIdx ? 'is-selected' : ''}`;
+        const oText = orientLabel(getOrientation(s.natW, s.natH));
+        card.innerHTML = `
+          <div class="weight-head">
+            <span><strong>사진 ${idx + 1}</strong><span class="w-tag">${oText}</span></span>
+            <strong id="wVal_${idx}">${s.weight}%</strong>
+          </div>
+          <input type="range" min="${minV}" max="100" step="1" value="${s.weight}" />
+        `;
+        const rng = card.querySelector('input');
+        rng.addEventListener('input', (e) => {
+          const val = Number(e.target.value);
+          s.weight = val;
+          state.activeSlotIdx = idx;
+          card.querySelector(`#wVal_${idx}`).textContent = `${val}%`;
+          saveState();
+          renderStage();
+        });
+        card.addEventListener('click', () => {
+          if (state.activeSlotIdx !== idx) {
+            state.activeSlotIdx = idx;
+            renderStage();
+            syncInspector();
+          }
+        });
+        wWrap.appendChild(card);
+      });
+    }
+
+    // 탭 2: 사진·미세조정
+    const slotBtns = document.getElementById('slotSelectBtns');
+    slotBtns.innerHTML = '';
+    if (!isBack) {
+      pg.slots.forEach((s, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `seg-btn ${idx === state.activeSlotIdx ? 'active' : ''}`;
+        b.textContent = `사진 ${idx + 1} (${orientLabel(getOrientation(s.natW, s.natH))})`;
+        b.addEventListener('click', () => {
+          state.activeSlotIdx = idx;
+          renderStage();
+          syncInspector();
+        });
+        slotBtns.appendChild(b);
+      });
+      syncPhotoSlidersOnly();
+    }
+
+    // 사진 보관함 갤러리
+    document.getElementById('poolActions').style.display = userUploads.length > 0 ? 'flex' : 'none';
+    const poolGrid = document.getElementById('photoPoolGrid');
+    poolGrid.innerHTML = '';
+    const curSlot = !isBack ? pg.slots[state.activeSlotIdx] : null;
+    getAllPoolPhotos().forEach((ph) => {
+      const o = getOrientation(ph.w, ph.h);
+      const el = document.createElement('div');
+      el.className = `pool-item ${curSlot && curSlot.src === ph.src ? 'selected' : ''}`;
+      el.title = `${ph.file} (${ph.w}×${ph.h} · ${orientLabel(o)})`;
+      el.innerHTML = `
+        <span class="pool-badge ${o === 'L' ? 'is-land' : ''}">${orientLabel(o)}</span>
+        <img src="${ph.src}" alt="${escapeHtml(ph.tag)}" loading="lazy" />
+        <span class="pool-cap">${escapeHtml(ph.tag)}</span>
+      `;
+      el.addEventListener('click', () => {
+        if (isBack) {
+          showToast('뒷표지에는 사진이 들어가지 않습니다. 표지나 내지 페이지를 선택해 주세요.');
+          return;
+        }
+        applyPhotoToSlot(pg.slots[state.activeSlotIdx], ph);
+        renderAll();
+        showToast(`사진 ${state.activeSlotIdx + 1}을 [${ph.tag}] (${orientLabel(o)}) 컷으로 교체했습니다.`);
+      });
+      poolGrid.appendChild(el);
+    });
+
+    // 탭 3: 표지·테마·스펙
+    const c = state.coverMeta;
+    document.getElementById('inCoverTitle').value = c.title || '';
+    document.getElementById('inCoverSub').value = c.subtitle || '';
+    document.getElementById('inCoverModel').value = c.model || '';
+    document.getElementById('inCoverPhoto').value = c.photographer || '';
+    document.getElementById('inCoverLoc').value = c.location || '';
+    document.getElementById('inCoverDate').value = c.date || '';
+
+    document.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b.dataset.theme === state.theme));
+    document.getElementById('selectFontStyle').value = state.fontStyle;
+    document.getElementById('rangeTitleSize').value = state.titleSize;
+    document.getElementById('valTitleSize').textContent = `${state.titleSize}%`;
+    document.getElementById('rangeTracking').value = state.tracking;
+    document.getElementById('valTracking').textContent = `${state.tracking}%`;
+    document.getElementById('rangePadding').value = state.padding;
+    document.getElementById('valPadding').textContent = `${state.padding}%`;
+    document.getElementById('rangeGap').value = state.gap;
+    document.getElementById('valGap').textContent = `${state.gap}%`;
+    document.getElementById('chkPageNum').checked = Boolean(state.showPageNum);
+
+    const bs = state.backSpec;
+    document.getElementById('inSpecHeight').value = bs.height || '';
+    document.getElementById('inSpecBwh').value = bs.bwh || '';
+    document.getElementById('inSpecShoes').value = bs.shoes || '';
+    document.getElementById('inSpecInsta').value = bs.insta || '';
+    document.getElementById('inSpecContact').value = bs.contact || '';
+  }
+
+  function syncPhotoSlidersOnly() {
+    const pg = getDisplayPages()[state.activePageIdx];
+    const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+    if (!s) return;
+    document.getElementById('rangeZoom').value = s.zoom;
+    document.getElementById('valZoom').textContent = `${s.zoom}%`;
+    document.getElementById('rangePanX').value = s.panX;
+    document.getElementById('valPanX').textContent = `${s.panX}%`;
+    document.getElementById('rangePanY').value = s.panY;
+    document.getElementById('valPanY').textContent = `${s.panY}%`;
+    document.getElementById('rangeBright').value = s.brightness;
+    document.getElementById('valBright').textContent = `${s.brightness}%`;
+    document.getElementById('rangeContrast').value = s.contrast;
+    document.getElementById('valContrast').textContent = `${s.contrast}%`;
+    document.getElementById('chkGrayscale').checked = Boolean(s.grayscale);
+    document.getElementById('chkFitContain').checked = s.fitContain !== false;
+  }
+
+  // ==================== 고화질 다중 페이지 PDF Canvas 렌더러 ====================
+  function loadImageObj(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  function drawSlotOnCanvas(ctx, img, slot, x, y, w, h, slotBg, forceCover) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    ctx.fillStyle = slotBg;
+    ctx.fillRect(x, y, w, h);
+
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    const boxRatio = w / h;
+    const isContain = !forceCover && slot.fitContain !== false;
+    let bw, bh;
+    if (isContain) {
+      if (imgRatio > boxRatio) { bw = w; bh = w / imgRatio; }
+      else { bh = h; bw = h * imgRatio; }
+    } else {
+      if (imgRatio > boxRatio) { bh = h; bw = h * imgRatio; }
+      else { bw = w; bh = w / imgRatio; }
+    }
+    const ox = x + (w - bw) * (slot.panX / 100);
+    const oy = y + (h - bh) * (slot.panY / 100);
+    const sc = (slot.zoom || 100) / 100;
+    const txPx = ((50 - slot.panX) / 100) * w * (sc - 1) * 0.65;
+    const tyPx = ((50 - slot.panY) / 100) * h * (sc - 1) * 0.65;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    ctx.translate(cx + txPx, cy + tyPx);
+    ctx.scale(sc, sc);
+    ctx.translate(-cx, -cy);
+
+    ctx.filter = `brightness(${slot.brightness}%) contrast(${slot.contrast}%) grayscale(${slot.grayscale ? 100 : 0}%)`;
+    ctx.drawImage(img, ox, oy, bw, bh);
+    ctx.restore();
+  }
+
+  function drawTracked(ctx, text, x, y, trackPx, align = 'center') {
+    if (!text) return;
+    const chars = Array.from(text);
+    const widths = chars.map((ch) => ctx.measureText(ch).width);
+    const tot = widths.reduce((a, b) => a + b, 0) + trackPx * Math.max(0, chars.length - 1);
+    let cx = align === 'center' ? x - tot / 2 : align === 'right' ? x - tot : x;
+    ctx.textAlign = 'left';
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, cx, y);
+      cx += widths[idx] + trackPx;
+    });
+  }
+
+  async function renderPageToCanvas(page, pageIdx, totalPages, dpi) {
+    const spec = PAPER_SPECS[state.paperFormat];
+    const [cw, ch] = dpi === 300 ? spec.dpi300 : spec.dpi150;
+    const scale = cw / spec.w;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+
+    const pal =
+      state.theme === 'black'
+        ? { bg: '#131316', fg: '#f4f3ef', muted: '#a2a09a', line: 'rgba(244,243,239,0.2)', soft: '#1d1e24' }
+        : state.theme === 'ivory'
+        ? { bg: '#f6f3ee', fg: '#1c1a18', muted: '#6d665d', line: 'rgba(28,26,24,0.16)', soft: '#ece6dc' }
+        : { bg: '#ffffff', fg: '#141416', muted: '#666870', line: 'rgba(20,20,22,0.15)', soft: '#f3f3f5' };
+
+    const dispFont =
+      state.fontStyle === 'editorial'
+        ? '"Palatino Linotype", "Book Antiqua", Georgia, serif'
+        : '"Segoe UI", "Malgun Gothic", sans-serif';
+    const bodyFont = '"Segoe UI", "Malgun Gothic", sans-serif';
+    const dispWeight = state.fontStyle === 'modern' ? '700' : state.fontStyle === 'minimal' ? '300' : '500';
+    const tScale = state.titleSize / 100;
+    const trScale = state.tracking / 100;
+
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    if (page.type === 'cover') {
+      const { photoRect } = computeCoverLayout(page, spec.w, spec.h, state.padding);
+      const slot = page.slots[0];
+      const img = await loadImageObj(slot.src);
+      drawSlotOnCanvas(
+        ctx, img, slot,
+        photoRect.x * scale, photoRect.y * scale, photoRect.w * scale, photoRect.h * scale,
+        pal.soft, page.coverStyle === 'bleed'
+      );
+
+      if (page.coverStyle === 'bleed' && hasCoverMetaText()) {
+        const grad = ctx.createLinearGradient(0, 0, 0, ch);
+        grad.addColorStop(0, 'rgba(0,0,0,0.42)');
+        grad.addColorStop(0.35, 'rgba(0,0,0,0.02)');
+        grad.addColorStop(0.65, 'rgba(0,0,0,0.06)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.7)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, cw, ch);
+      }
+
+      if (hasCoverMetaText()) {
+        const c = state.coverMeta;
+        const credits = getCoverCreditPairs();
+        const isLight = page.coverStyle === 'bleed';
+        const isTop = page.coverStyle === 'split';
+        const fgCol = isLight ? '#ffffff' : pal.fg;
+        const mutCol = isLight ? 'rgba(255,255,255,0.84)' : pal.muted;
+        const lnCol = isLight ? 'rgba(255,255,255,0.34)' : pal.line;
+
+        const titlePx = Math.round(cw * 0.066 * tScale);
+        const subPx = Math.round(cw * 0.023);
+        const credPx = Math.round(cw * 0.0195);
+        const align = isTop ? 'left' : 'center';
+        const anchorX = isTop ? Math.round(cw * 0.065) : cw / 2;
+
+        let baseY = isTop ? Math.round(ch * 0.055) : Math.round(ch * 0.79);
+        ctx.textBaseline = 'top';
+
+        if (c.title && c.title.trim()) {
+          ctx.fillStyle = fgCol;
+          ctx.font = `${dispWeight} ${titlePx}px ${dispFont}`;
+          drawTracked(ctx, c.title.trim().toUpperCase(), anchorX, baseY, Math.round(titlePx * 0.13 * trScale), align);
+          baseY += Math.round(titlePx * 1.24);
+        }
+        if (c.subtitle && c.subtitle.trim()) {
+          ctx.fillStyle = mutCol;
+          ctx.font = `400 ${subPx}px ${bodyFont}`;
+          drawTracked(ctx, c.subtitle.trim(), anchorX, baseY, Math.round(subPx * 0.1), align);
+          baseY += Math.round(subPx * 1.75);
+        }
+        if (credits.length) {
+          ctx.strokeStyle = lnCol;
+          ctx.lineWidth = Math.max(1, Math.round(scale * 1.5));
+          ctx.beginPath();
+          ctx.moveTo(Math.round(cw * 0.065), baseY);
+          ctx.lineTo(Math.round(cw * 0.935), baseY);
+          ctx.stroke();
+          baseY += Math.round(cw * 0.022);
+
+          const line = credits.map(([k, v]) => `${k}  ${v}`).join('     ·     ');
+          ctx.fillStyle = fgCol;
+          ctx.font = `600 ${credPx}px ${bodyFont}`;
+          drawTracked(ctx, line, anchorX, baseY, Math.round(credPx * 0.06), align);
+        }
+      }
+      return canvas;
+    }
+
+    if (page.type === 'backcover') {
+      const m = Math.round(cw * 0.1);
+      ctx.strokeStyle = pal.line;
+      ctx.lineWidth = Math.max(1, Math.round(scale * 1.5));
+      ctx.strokeRect(m, m, cw - m * 2, ch - m * 2);
+
+      const c = state.coverMeta;
+      const bs = state.backSpec;
+      const titlePx = Math.round(cw * 0.058 * tScale);
+      let cy = Math.round(ch * 0.34);
+      ctx.fillStyle = pal.fg;
+      ctx.font = `${dispWeight} ${titlePx}px ${dispFont}`;
+      ctx.textBaseline = 'top';
+      drawTracked(ctx, (c.model || c.title || 'PORTFOLIO').trim().toUpperCase(), cw / 2, cy, Math.round(titlePx * 0.15 * trScale), 'center');
+      cy += Math.round(titlePx * 1.6);
+
+      ctx.strokeStyle = pal.fg;
+      ctx.lineWidth = Math.max(2, Math.round(scale * 2));
+      ctx.beginPath();
+      ctx.moveTo(cw * 0.42, cy);
+      ctx.lineTo(cw * 0.58, cy);
+      ctx.stroke();
+      cy += Math.round(cw * 0.05);
+
+      const statsArr = [];
+      if (bs.height && bs.height.trim()) statsArr.push(`HEIGHT  ${bs.height.trim()}`);
+      if (bs.bwh && bs.bwh.trim()) statsArr.push(`3-SIZE  ${bs.bwh.trim()}`);
+      if (bs.shoes && bs.shoes.trim()) statsArr.push(`SHOES  ${bs.shoes.trim()}`);
+      if (statsArr.length) {
+        ctx.fillStyle = pal.fg;
+        ctx.font = `600 ${Math.round(cw * 0.022)}px ${bodyFont}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(statsArr.join('     ·     '), cw / 2, cy);
+        cy += Math.round(cw * 0.065);
+      }
+
+      const lines = [
+        ...getCoverCreditPairs().map(([k, v]) => `${k} · ${v}`),
+        ...[bs.insta, bs.contact].map((x) => (x || '').trim()).filter(Boolean),
+      ];
+      ctx.fillStyle = pal.muted;
+      ctx.font = `400 ${Math.round(cw * 0.021)}px ${bodyFont}`;
+      ctx.textAlign = 'center';
+      lines.forEach((ln) => {
+        ctx.fillText(ln, cw / 2, cy);
+        cy += Math.round(cw * 0.038);
+      });
+      return canvas;
+    }
+
+    // 내지 페이지
+    const { rects } = computeInnerPageLayout(page, spec.w, spec.h, state.padding, state.gap, state.showPageNum);
+    const imgs = await Promise.all(page.slots.map((s) => loadImageObj(s.src)));
+    rects.forEach((r, idx) => {
+      drawSlotOnCanvas(ctx, imgs[idx], page.slots[idx], r.x * scale, r.y * scale, r.w * scale, r.h * scale, pal.soft, false);
+    });
+
+    if (state.showPageNum) {
+      ctx.fillStyle = pal.muted;
+      ctx.font = `500 ${Math.round(cw * 0.019)}px ${bodyFont}`;
+      ctx.textBaseline = 'bottom';
+      const txt = `${String(pageIdx + 1).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}`;
+      drawTracked(ctx, txt, cw / 2, Math.round(ch * 0.976), Math.round(cw * 0.004), 'center');
+    }
+
+    return canvas;
+  }
+
+  async function exportAlbumPdf() {
+    const pages = getDisplayPages();
+    const dpi = Number(document.getElementById('selectPdfDpi').value || 150);
+    const spec = PAPER_SPECS[state.paperFormat];
+    const safeTitle = (state.coverMeta.model || state.coverMeta.title || 'Portfolio_MiniAlbum')
+      .replace(/[^a-zA-Z0-9가-힣_-]+/g, '_')
+      .slice(0, 32);
+    const filename = `${safeTitle}_${state.paperFormat.toUpperCase()}_${dpi}DPI.pdf`;
+
+    try {
+      showToast(`총 ${pages.length}페이지 PDF (${dpi} DPI)를 생성하고 있습니다...`);
+      const canvases = [];
+      for (let i = 0; i < pages.length; i++) {
+        canvases.push(await renderPageToCanvas(pages[i], i, pages.length, dpi));
+      }
+      const pdfBlob = window.MiniAlbumPdfExporter.buildPdfFromCanvases(canvases, {
+        widthPt: spec.ptW,
+        heightPt: spec.ptH,
+        jpegQuality: dpi === 300 ? 0.93 : 0.88,
+      });
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      const mb = (pdfBlob.size / (1024 * 1024)).toFixed(2);
+      showToast(`PDF 저장 완료: ${filename} (${pages.length}p · ${mb} MB)`);
+    } catch (err) {
+      console.error(err);
+      showToast('PDF 생성 중 오류가 발생했습니다.');
+    }
+  }
+
+  function triggerNativePrint() {
+    const pages = getDisplayPages();
+    const container = document.getElementById('printAllPages');
+    container.innerHTML = '';
+    pages.forEach((pg, idx) => {
+      container.appendChild(buildPageElement(pg, idx, pages.length, false, false));
+    });
+    window.print();
+  }
+
+  // ==================== 이벤트 바인딩 ====================
+  function bindEvents() {
+    // 다중 사진 업로드 & 자동 페이지 구성
+    document.getElementById('inputTopUpload').addEventListener('change', (e) => {
+      handleUploadedFiles(e.target.files, true);
+      e.target.value = '';
+    });
+    document.getElementById('inputPoolUpload').addEventListener('change', (e) => {
+      handleUploadedFiles(e.target.files, false);
+      e.target.value = '';
+    });
+    const dz = document.getElementById('poolDropzone');
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
+    dz.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files) handleUploadedFiles(e.dataTransfer.files, false); });
+
+    document.getElementById('btnAutoPaginate').addEventListener('click', () => {
+      autoPaginateFromPool(userUploads.length ? userUploads : SAMPLE_POOL);
+    });
+    document.getElementById('btnAutoFromPool').addEventListener('click', () => {
+      if (userUploads.length) autoPaginateFromPool(userUploads);
+    });
+    document.getElementById('btnClearUploads').addEventListener('click', () => {
+      userUploads.forEach((u) => { try { URL.revokeObjectURL(u.src); } catch {} });
+      userUploads = [];
+      state.pages = createDefaultPages(SAMPLE_POOL);
+      state.activePageIdx = 0;
+      state.activeSlotIdx = 0;
+      saveState();
+      renderAll();
+      showToast('업로드를 비우고 무료 예시 10장으로 되돌렸습니다.');
+    });
+
+    // PDF 저장 & 프린터 인쇄
+    document.getElementById('btnExportPdf').addEventListener('click', exportAlbumPdf);
+    document.getElementById('btnPrintNative').addEventListener('click', triggerNativePrint);
+
+    // 페이지 추가 / 이전 / 다음 / 뒷표지
+    document.getElementById('btnAddPage').addEventListener('click', () => {
+      const pool = getAllPoolPhotos();
+      const idxA = (state.pages.length * 2) % pool.length;
+      const idxB = (idxA + 1) % pool.length;
+      state.pages.push({
+        id: `pg_${++pageIdSeq}`,
+        type: 'inner',
+        axis: 'auto',
+        align: 'center',
+        slots: [makeSlotFromPhoto(pool[idxA], 50), makeSlotFromPhoto(pool[idxB], 50)],
+      });
+      state.activePageIdx = state.pages.length - 1;
+      state.activeSlotIdx = 0;
+      saveState();
+      renderAll();
+      showToast(`새 내지 페이지(P${state.pages.length})를 추가했습니다.`);
+    });
+
+    document.getElementById('btnPrevPage').addEventListener('click', () => {
+      if (state.activePageIdx > 0) { state.activePageIdx--; state.activeSlotIdx = 0; renderAll(); }
+    });
+    document.getElementById('btnNextPage').addEventListener('click', () => {
+      const max = getDisplayPages().length - 1;
+      if (state.activePageIdx < max) { state.activePageIdx++; state.activeSlotIdx = 0; renderAll(); }
+    });
+
+    document.getElementById('chkBackCover').addEventListener('change', (e) => {
+      state.includeBackCover = e.target.checked;
+      saveState();
+      renderAll();
+    });
+
+    // 보기 모드 & 판형
+    document.querySelectorAll('.sw-btn').forEach((b) => b.addEventListener('click', () => {
+      state.viewMode = b.dataset.view;
+      renderStage();
+    }));
+    document.getElementById('selectPaperFormat').addEventListener('change', (e) => {
+      state.paperFormat = e.target.value;
+      saveState();
+      renderStage();
+    });
+
+    // 우측 3탭 전환
+    document.querySelectorAll('.panel-tab').forEach((t) => t.addEventListener('click', () => {
+      document.querySelectorAll('.panel-tab').forEach((x) => x.classList.toggle('active', x === t));
+      document.getElementById('tabLayout').classList.toggle('active', t.dataset.tab === 'layout');
+      document.getElementById('tabPhoto').classList.toggle('active', t.dataset.tab === 'photo');
+      document.getElementById('tabCover').classList.toggle('active', t.dataset.tab === 'cover');
+    }));
+
+    // 표지 스타일
+    document.querySelectorAll('[data-cover-style]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[0];
+      pg.coverStyle = b.dataset.coverStyle;
+      saveState();
+      renderAll();
+    }));
+
+    // 페이지당 사진 장수 (1~3장)
+    document.querySelectorAll('[data-count]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const target = Number(b.dataset.count);
+      const pool = getAllPoolPhotos();
+      while (pg.slots.length < target) {
+        const nextPh = pool[(state.activePageIdx * 3 + pg.slots.length) % pool.length];
+        pg.slots.push(makeSlotFromPhoto(nextPh, 50));
+      }
+      if (pg.slots.length > target) {
+        pg.slots = pg.slots.slice(0, target);
+      }
+      // 1장으로 줄이면 갤러리 여백 기본값(88)으로
+      if (target === 1) pg.slots[0].weight = 88;
+      state.activeSlotIdx = 0;
+      saveState();
+      renderAll();
+    }));
+
+    // 축 & 정렬
+    document.querySelectorAll('[data-axis]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      pg.axis = b.dataset.axis;
+      saveState();
+      renderAll();
+    }));
+    document.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      pg.align = b.dataset.align;
+      saveState();
+      renderAll();
+    }));
+
+    // 균등 크기 복원
+    document.getElementById('btnEqualWeights').addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || !pg.slots) return;
+      const val = pg.slots.length === 1 ? 88 : 50;
+      pg.slots.forEach((s) => { s.weight = val; });
+      saveState();
+      renderAll();
+    });
+
+    // 페이지 이동/삭제 & 슬롯 순서 교체
+    document.getElementById('btnMovePageUp').addEventListener('click', () => {
+      const i = state.activePageIdx;
+      if (i <= 1 || i >= state.pages.length) return;
+      [state.pages[i - 1], state.pages[i]] = [state.pages[i], state.pages[i - 1]];
+      state.activePageIdx = i - 1;
+      saveState();
+      renderAll();
+    });
+    document.getElementById('btnMovePageDown').addEventListener('click', () => {
+      const i = state.activePageIdx;
+      if (i <= 0 || i >= state.pages.length - 1) return;
+      [state.pages[i + 1], state.pages[i]] = [state.pages[i], state.pages[i + 1]];
+      state.activePageIdx = i + 1;
+      saveState();
+      renderAll();
+    });
+    document.getElementById('btnDeletePage').addEventListener('click', () => {
+      const i = state.activePageIdx;
+      if (i <= 0 || state.pages.length <= 2) {
+        showToast('표지와 최소 1개의 내지 페이지는 유지해야 합니다.');
+        return;
+      }
+      state.pages.splice(i, 1);
+      state.activePageIdx = Math.min(i, state.pages.length - 1);
+      state.activeSlotIdx = 0;
+      saveState();
+      renderAll();
+      showToast('선택한 페이지를 삭제했습니다.');
+    });
+
+    const swapSlot = (dir) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner' || pg.slots.length < 2) return;
+      const a = state.activeSlotIdx;
+      const b = a + dir;
+      if (b < 0 || b >= pg.slots.length) return;
+      [pg.slots[a], pg.slots[b]] = [pg.slots[b], pg.slots[a]];
+      state.activeSlotIdx = b;
+      saveState();
+      renderAll();
+    };
+    document.getElementById('btnSwapSlotPrev').addEventListener('click', () => swapSlot(-1));
+    document.getElementById('btnSwapSlotNext').addEventListener('click', () => swapSlot(1));
+
+    // 사진 미세조정 슬라이더
+    const bindSlotRange = (id, vid, key) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        const pg = getDisplayPages()[state.activePageIdx];
+        const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+        if (!s) return;
+        const val = Number(e.target.value);
+        s[key] = val;
+        document.getElementById(vid).textContent = `${val}%`;
+        saveState();
+        renderStage();
+      });
+    };
+    bindSlotRange('rangeZoom', 'valZoom', 'zoom');
+    bindSlotRange('rangePanX', 'valPanX', 'panX');
+    bindSlotRange('rangePanY', 'valPanY', 'panY');
+    bindSlotRange('rangeBright', 'valBright', 'brightness');
+    bindSlotRange('rangeContrast', 'valContrast', 'contrast');
+
+    document.getElementById('chkGrayscale').addEventListener('change', (e) => {
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+      if (!s) return;
+      s.grayscale = e.target.checked;
+      saveState();
+      renderStage();
+    });
+    document.getElementById('chkFitContain').addEventListener('change', (e) => {
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+      if (!s) return;
+      s.fitContain = e.target.checked;
+      saveState();
+      renderStage();
+    });
+    document.getElementById('btnResetSlot').addEventListener('click', () => {
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+      if (!s) return;
+      s.zoom = 100; s.panX = 50; s.panY = 50; s.brightness = 100; s.contrast = 100; s.grayscale = false; s.fitContain = true;
+      saveState();
+      renderStage();
+      syncPhotoSlidersOnly();
+      showToast('선택한 사진의 미세조정 값을 초기화했습니다.');
+    });
+
+    // 표지 메타(생략가능) 입력
+    const bindCover = (id, key) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        state.coverMeta[key] = e.target.value;
+        saveState();
+        renderStage();
+      });
+    };
+    bindCover('inCoverTitle', 'title');
+    bindCover('inCoverSub', 'subtitle');
+    bindCover('inCoverModel', 'model');
+    bindCover('inCoverPhoto', 'photographer');
+    bindCover('inCoverLoc', 'location');
+    bindCover('inCoverDate', 'date');
+
+    // 뒷표지 스펙 입력
+    const bindSpec = (id, key) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        state.backSpec[key] = e.target.value;
+        saveState();
+        renderStage();
+      });
+    };
+    bindSpec('inSpecHeight', 'height');
+    bindSpec('inSpecBwh', 'bwh');
+    bindSpec('inSpecShoes', 'shoes');
+    bindSpec('inSpecInsta', 'insta');
+    bindSpec('inSpecContact', 'contact');
+
+    // 전체 디자인 미세조정
+    document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => {
+      state.theme = b.dataset.theme;
+      saveState();
+      syncInspector();
+      renderStage();
+    }));
+    document.getElementById('selectFontStyle').addEventListener('change', (e) => {
+      state.fontStyle = e.target.value;
+      saveState();
+      renderStage();
+    });
+    const bindGlobalRange = (id, vid, key) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state[key] = val;
+        document.getElementById(vid).textContent = `${val}%`;
+        saveState();
+        renderStage();
+      });
+    };
+    bindGlobalRange('rangeTitleSize', 'valTitleSize', 'titleSize');
+    bindGlobalRange('rangeTracking', 'valTracking', 'tracking');
+    bindGlobalRange('rangePadding', 'valPadding', 'padding');
+    bindGlobalRange('rangeGap', 'valGap', 'gap');
+
+    document.getElementById('chkPageNum').addEventListener('change', (e) => {
+      state.showPageNum = e.target.checked;
+      saveState();
+      renderStage();
+    });
+
+    document.getElementById('btnResetAlbum').addEventListener('click', () => {
+      userUploads.forEach((u) => { try { URL.revokeObjectURL(u.src); } catch {} });
+      userUploads = [];
+      state = createDefaultState();
+      saveState();
+      renderAll();
+      showToast('앨범 전체를 기본 예시 상태로 초기화했습니다.');
+    });
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  bindEvents();
+  renderAll();
+})();
