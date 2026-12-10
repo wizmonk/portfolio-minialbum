@@ -1810,6 +1810,36 @@
     ctx.restore();
   }
 
+  function measureTracked(ctx, text, trackPx) {
+    if (!text) return 0;
+    const chars = Array.from(text);
+    let tot = 0;
+    for (let i = 0; i < chars.length; i++) {
+      tot += ctx.measureText(chars[i]).width;
+    }
+    return tot + trackPx * Math.max(0, chars.length - 1);
+  }
+
+  function wrapTrackedText(ctx, text, maxW, trackPx) {
+    const out = [];
+    String(text || '').trim().split(/\r?\n/).forEach((para) => {
+      if (!para.trim()) return;
+      const words = para.trim().split(/\s+/);
+      let line = '';
+      words.forEach((word) => {
+        const cand = line ? `${line} ${word}` : word;
+        if (!line || measureTracked(ctx, cand, trackPx) <= maxW) {
+          line = cand;
+        } else {
+          out.push(line);
+          line = word;
+        }
+      });
+      if (line) out.push(line);
+    });
+    return out;
+  }
+
   function drawTracked(ctx, text, x, y, trackPx, align = 'center') {
     if (!text) return;
     const chars = Array.from(text);
@@ -1887,40 +1917,131 @@
         const mutCol = isLight ? 'rgba(255,255,255,0.84)' : pal.muted;
         const lnCol = isLight ? 'rgba(255,255,255,0.34)' : pal.line;
 
-        const titlePx = Math.round(cw * 0.066 * tScale);
-        const subPx = Math.round(cw * 0.023);
-        const credPx = Math.round(cw * 0.0195);
+        // 좌우 8.2% 안전 여백 (클래식 이중 보더 안쪽으로 넉넉히 수납)
+        const marginX = Math.round(cw * 0.082);
+        const safeW = cw - marginX * 2;
         const align = isTop ? 'left' : 'center';
-        const anchorX = isTop ? Math.round(cw * 0.065) : cw / 2;
+        const anchorX = isTop ? marginX : cw / 2;
 
-        let baseY = isTop ? Math.round(ch * 0.055) : Math.round(ch * 0.79);
+        // 1) 타이틀 줄바꿈/자동 맞춤 계산
+        let titlePx = Math.round(cw * 0.066 * tScale);
+        let titleTrack = Math.round(titlePx * 0.13 * trScale);
+        let titleLines = [];
+        if (c.title && c.title.trim()) {
+          const upperTitle = c.title.trim().toUpperCase();
+          ctx.font = `${dispWeight} ${titlePx}px ${dispFont}`;
+          titleLines = wrapTrackedText(ctx, upperTitle, safeW, titleTrack);
+          // 단일 줄(단어)이 safeW를 넘으면 폰트 크기 미세 축소로 잘림 원천 차단
+          let maxTW = Math.max(...titleLines.map((ln) => measureTracked(ctx, ln, titleTrack)), 0);
+          if (maxTW > safeW) {
+            const ratio = Math.max(0.55, safeW / maxTW);
+            titlePx = Math.round(titlePx * ratio);
+            titleTrack = Math.round(titleTrack * ratio);
+            ctx.font = `${dispWeight} ${titlePx}px ${dispFont}`;
+            titleLines = wrapTrackedText(ctx, upperTitle, safeW, titleTrack);
+          }
+        }
+
+        // 2) 부제 줄바꿈 계산
+        const subPx = Math.round(cw * 0.023);
+        const subTrack = Math.round(subPx * 0.1);
+        let subLines = [];
+        if (c.subtitle && c.subtitle.trim()) {
+          ctx.font = `400 ${subPx}px ${bodyFont}`;
+          subLines = wrapTrackedText(ctx, c.subtitle.trim(), safeW, subTrack);
+        }
+
+        // 3) 크레딧 항목 단위 자동 줄바꿈 계산 (MODEL / PHOTO / LOCATION / CREDIT 절대 잘리지 않도록!)
+        let credPx = Math.round(cw * 0.0195);
+        let credTrack = Math.round(credPx * 0.055);
+        const sep = '   ·   ';
+        const credLines = [];
+        if (credits.length) {
+          ctx.font = `600 ${credPx}px ${bodyFont}`;
+          const items = credits.map(([k, v]) => `${k}  ${v}`);
+          let cur = '';
+          items.forEach((it) => {
+            const cand = cur ? `${cur}${sep}${it}` : it;
+            if (!cur || measureTracked(ctx, cand, credTrack) <= safeW) {
+              cur = cand;
+            } else {
+              credLines.push(cur);
+              cur = it;
+            }
+          });
+          if (cur) credLines.push(cur);
+        }
+
+        // 전체 텍스트 블록 높이 사전 계산 -> 하단 여백에 균형 배치
+        const titleLineH = Math.round(titlePx * 1.15);
+        const subLineH = Math.round(subPx * 1.45);
+        const credLineH = Math.round(credPx * 1.65);
+        let totalH = 0;
+        if (titleLines.length) totalH += titleLines.length * titleLineH + Math.round(cw * 0.014);
+        if (subLines.length) totalH += subLines.length * subLineH + Math.round(cw * 0.016);
+        if (credLines.length) totalH += Math.round(cw * 0.022) + credLines.length * credLineH;
+
+        let baseY;
+        if (isTop) {
+          baseY = Math.round(ch * 0.055);
+        } else {
+          // 사진 하단(약 77%)과 하단 보더(약 95%) 사이에 중앙 정렬, 아래쪽 보더 침범 방지
+          const zoneTop = Math.round(ch * 0.775);
+          const zoneBot = Math.round(ch * 0.948);
+          baseY = Math.min(zoneBot - totalH, Math.max(zoneTop, Math.round((zoneTop + zoneBot - totalH) / 2)));
+        }
+
         ctx.textBaseline = 'top';
 
-        if (c.title && c.title.trim()) {
+        if (titleLines.length) {
           ctx.fillStyle = fgCol;
           ctx.font = `${dispWeight} ${titlePx}px ${dispFont}`;
-          drawTracked(ctx, c.title.trim().toUpperCase(), anchorX, baseY, Math.round(titlePx * 0.13 * trScale), align);
-          baseY += Math.round(titlePx * 1.24);
+          titleLines.forEach((ln) => {
+            drawTracked(ctx, ln, anchorX, baseY, titleTrack, align);
+            baseY += titleLineH;
+          });
+          baseY += Math.round(cw * 0.014);
         }
-        if (c.subtitle && c.subtitle.trim()) {
+        if (subLines.length) {
           ctx.fillStyle = mutCol;
           ctx.font = `400 ${subPx}px ${bodyFont}`;
-          drawTracked(ctx, c.subtitle.trim(), anchorX, baseY, Math.round(subPx * 0.1), align);
-          baseY += Math.round(subPx * 1.75);
+          subLines.forEach((ln) => {
+            const w = measureTracked(ctx, ln, subTrack);
+            if (w > safeW) {
+              const r = Math.max(0.65, safeW / w);
+              ctx.font = `400 ${Math.round(subPx * r)}px ${bodyFont}`;
+              drawTracked(ctx, ln, anchorX, baseY, Math.round(subTrack * r), align);
+              ctx.font = `400 ${subPx}px ${bodyFont}`;
+            } else {
+              drawTracked(ctx, ln, anchorX, baseY, subTrack, align);
+            }
+            baseY += subLineH;
+          });
+          baseY += Math.round(cw * 0.016);
         }
-        if (credits.length) {
+        if (credLines.length) {
           ctx.strokeStyle = lnCol;
           ctx.lineWidth = Math.max(1, Math.round(scale * 1.5));
           ctx.beginPath();
-          ctx.moveTo(Math.round(cw * 0.065), baseY);
-          ctx.lineTo(Math.round(cw * 0.935), baseY);
+          ctx.moveTo(marginX, baseY);
+          ctx.lineTo(cw - marginX, baseY);
           ctx.stroke();
-          baseY += Math.round(cw * 0.022);
+          baseY += Math.round(cw * 0.02);
 
-          const line = credits.map(([k, v]) => `${k}  ${v}`).join('     ·     ');
           ctx.fillStyle = fgCol;
-          ctx.font = `600 ${credPx}px ${bodyFont}`;
-          drawTracked(ctx, line, anchorX, baseY, Math.round(credPx * 0.06), align);
+          credLines.forEach((ln) => {
+            ctx.font = `600 ${credPx}px ${bodyFont}`;
+            const w = measureTracked(ctx, ln, credTrack);
+            if (w > safeW) {
+              // 단일 항목 자체가 매우 길 경우 자동 축소하여 잘림 100% 방지
+              const r = Math.max(0.65, safeW / w);
+              ctx.font = `600 ${Math.round(credPx * r)}px ${bodyFont}`;
+              drawTracked(ctx, ln, anchorX, baseY, Math.round(credTrack * r), align);
+            } else {
+              drawTracked(ctx, ln, anchorX, baseY, credTrack, align);
+            }
+            baseY += credLineH;
+          });
         }
       }
       return canvas;

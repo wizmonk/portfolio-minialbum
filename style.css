@@ -544,10 +544,10 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   background: linear-gradient(180deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.03) 34%, rgba(0,0,0,0.06) 62%, rgba(0,0,0,0.68) 100%);
 }
 .cover-text-block {
-  position: absolute; left: 6%; right: 6%; pointer-events: none; z-index: 4;
-  display: flex; flex-direction: column; gap: 1.5cqw;
+  position: absolute; left: 8%; right: 8%; pointer-events: none; z-index: 4;
+  display: flex; flex-direction: column; gap: 1.4cqw;
 }
-.cover-text-block.pos-bottom { bottom: 5%; text-align: center; align-items: center; }
+.cover-text-block.pos-bottom { bottom: 5.2%; text-align: center; align-items: center; }
 .cover-text-block.pos-top { top: 5.5%; text-align: left; align-items: flex-start; }
 .cover-text-block.is-light { color: #ffffff; }
 .cover-text-block.is-light .cover-sub,
