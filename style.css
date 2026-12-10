@@ -163,6 +163,7 @@ body {
 }
 
 .page-thumb-item {
+  position: relative;
   background: var(--ui-surface-2);
   border: 2px solid var(--ui-border);
   border-radius: 9px;
@@ -173,10 +174,49 @@ body {
   gap: 9px;
   transition: all 0.15s;
 }
+.page-thumb-item.has-del { padding-right: 30px; }
 .page-thumb-item:hover { border-color: rgba(229, 196, 140, 0.55); }
 .page-thumb-item.active {
   border-color: var(--ui-accent);
   background: rgba(229, 196, 140, 0.1);
+}
+
+.page-thumb-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(242, 243, 245, 0.45);
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.14s;
+}
+.page-thumb-item:hover .page-thumb-del,
+.page-thumb-item.active .page-thumb-del {
+  color: rgba(239, 138, 138, 0.85);
+}
+.page-thumb-del:hover {
+  color: #ff9c9c !important;
+  background: rgba(239, 138, 138, 0.18);
+  border-color: rgba(239, 138, 138, 0.45);
+}
+.page-thumb-del.is-disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+.page-thumb-del.is-disabled:hover {
+  background: transparent;
+  border-color: transparent;
 }
 
 .page-mini-preview {
@@ -189,7 +229,7 @@ body {
   background: #1a1c22; color: var(--ui-accent); place-items: center; font-size: 9px; font-weight: 700;
 }
 
-.page-thumb-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.page-thumb-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .page-thumb-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-thumb-sub { font-size: 10.5px; color: var(--ui-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

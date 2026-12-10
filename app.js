@@ -1383,6 +1383,38 @@
     syncInspector();
   }
 
+  function deletePageAt(idx) {
+    const pages = getDisplayPages();
+    const target = pages[idx];
+    if (!target) return;
+
+    if (target.type === 'backcover') {
+      state.includeBackCover = false;
+      state.activePageIdx = Math.min(state.activePageIdx, state.pages.length - 1);
+      state.activeSlotIdx = 0;
+      saveState();
+      renderAll();
+      showToast('뒷표지를 제거했습니다.');
+      return;
+    }
+
+    if (idx <= 0 || state.pages.length <= 2) {
+      showToast('표지와 최소 1개의 내지 페이지는 유지해야 합니다.');
+      return;
+    }
+
+    state.pages.splice(idx, 1);
+    if (state.activePageIdx > idx) {
+      state.activePageIdx--;
+    } else if (state.activePageIdx === idx) {
+      state.activePageIdx = Math.min(idx, state.pages.length - 1);
+      state.activeSlotIdx = 0;
+    }
+    saveState();
+    renderAll();
+    showToast(`P${idx + 1} 페이지를 삭제했습니다. (총 ${getDisplayPages().length}p)`);
+  }
+
   function renderPageRail(pages) {
     document.getElementById('pageCountLabel').textContent = String(pages.length);
     document.getElementById('chkBackCover').checked = Boolean(state.includeBackCover);
@@ -1396,9 +1428,11 @@
 
     const list = document.getElementById('pageList');
     list.innerHTML = '';
+    const canDeleteInner = state.pages.length > 2;
     pages.forEach((pg, idx) => {
+      const hasDel = pg.type === 'inner' || pg.type === 'backcover';
       const item = document.createElement('div');
-      item.className = `page-thumb-item ${idx === state.activePageIdx ? 'active' : ''}`;
+      item.className = `page-thumb-item ${hasDel ? 'has-del' : ''} ${idx === state.activePageIdx ? 'active' : ''}`;
 
       const mini = document.createElement('div');
       mini.className = `page-mini-preview ${pg.type === 'backcover' ? 'is-backcover' : ''}`;
@@ -1429,6 +1463,26 @@
 
       item.appendChild(mini);
       item.appendChild(meta);
+
+      if (hasDel) {
+        const delBtn = document.createElement('button');
+        const isDisabled = pg.type === 'inner' && !canDeleteInner;
+        delBtn.type = 'button';
+        delBtn.className = `page-thumb-del ${isDisabled ? 'is-disabled' : ''}`;
+        delBtn.textContent = '×';
+        delBtn.setAttribute('aria-label', `${title} 삭제`);
+        delBtn.title = pg.type === 'backcover'
+          ? '뒷표지 제거'
+          : isDisabled
+          ? '최소 1개의 내지 페이지는 유지해야 합니다'
+          : `${title} 삭제`;
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          deletePageAt(idx);
+        });
+        item.appendChild(delBtn);
+      }
+
       item.addEventListener('click', () => {
         state.activePageIdx = idx;
         state.activeSlotIdx = 0;
@@ -2384,17 +2438,7 @@
       renderAll();
     });
     document.getElementById('btnDeletePage').addEventListener('click', () => {
-      const i = state.activePageIdx;
-      if (i <= 0 || state.pages.length <= 2) {
-        showToast('표지와 최소 1개의 내지 페이지는 유지해야 합니다.');
-        return;
-      }
-      state.pages.splice(i, 1);
-      state.activePageIdx = Math.min(i, state.pages.length - 1);
-      state.activeSlotIdx = 0;
-      saveState();
-      renderAll();
-      showToast('선택한 페이지를 삭제했습니다.');
+      deletePageAt(state.activePageIdx);
     });
 
     const swapSlot = (dir) => {
