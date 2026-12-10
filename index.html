@@ -153,6 +153,25 @@
           <div id="weightSlidersWrap" class="weight-sliders"></div>
         </div>
 
+        <!-- 여백 배경 패턴 (가로·세로 배치 여백 채움) -->
+        <div class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">여백 패턴 (빈 공간 채움)</label>
+            <span id="patternDescBadge" class="orient-pill">없음</span>
+          </div>
+          <div class="seg-4">
+            <button type="button" class="seg-btn active" data-pattern="none">없음</button>
+            <button type="button" class="seg-btn" data-pattern="modern">모던</button>
+            <button type="button" class="seg-btn" data-pattern="classic">클래식</button>
+            <button type="button" class="seg-btn" data-pattern="simple">심플</button>
+          </div>
+          <div id="patternOpacityRow" class="slider-field" style="display:none;">
+            <div class="slider-head"><span>패턴 강도 (선명도)</span><strong id="valPatternOpacity">60%</strong></div>
+            <input type="range" id="rangePatternOpacity" min="20" max="100" step="5" value="60" />
+          </div>
+          <p class="helper-text">가로·세로 사진 배치로 생긴 여백에 테마 색상에 맞춘 패턴을 입혀 허전함을 채웁니다. (PDF 출력 동일 반영)</p>
+        </div>
+
         <!-- 페이지 순서 / 관리 -->
         <div id="pageOrderGroup" class="control-group">
           <label class="group-title">현재 페이지 관리</label>
@@ -266,6 +285,15 @@
             <button type="button" class="seg-btn active" data-theme="white">퓨어 화이트</button>
             <button type="button" class="seg-btn" data-theme="ivory">웜 아이보리</button>
             <button type="button" class="seg-btn" data-theme="black">매트 블랙</button>
+          </div>
+          <div class="group-title-row" style="margin-top:2px;">
+            <label class="group-title">여백 패턴 스타일</label>
+          </div>
+          <div class="seg-4">
+            <button type="button" class="seg-btn active" data-pattern="none">없음</button>
+            <button type="button" class="seg-btn" data-pattern="modern">모던</button>
+            <button type="button" class="seg-btn" data-pattern="classic">클래식</button>
+            <button type="button" class="seg-btn" data-pattern="simple">심플</button>
           </div>
           <select id="selectFontStyle" class="full-select">
             <option value="editorial">에디토리얼 세리프 (Palatino / Georgia)</option>

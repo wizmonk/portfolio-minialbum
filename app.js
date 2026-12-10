@@ -114,6 +114,8 @@
       viewMode: 'single', // 'single' | 'spread'
       paperFormat: 'a5',  // 'a5' | 'a4'
       theme: 'white',     // 'white' | 'ivory' | 'black'
+      bgPattern: 'none',  // 'none' | 'modern' | 'classic' | 'simple'
+      patternOpacity: 60, // 20 ~ 100 (%)
       fontStyle: 'editorial',
       titleSize: 100,
       tracking: 100,
@@ -534,16 +536,298 @@
     return pairs;
   }
 
+  // ==================== 여백 배경 패턴 엔진 (모던 / 클래식 / 심플 — DOM SVG & PDF Canvas 1:1 공유) ====================
+  const PATTERN_LABELS = {
+    none: '없음',
+    modern: '모던 · 기하학 그리드',
+    classic: '클래식 · 아틀리에 프레임',
+    simple: '심플 · 미니멀 라인',
+  };
+  let patternUid = 0;
+
+  function getPatternPalette(theme, opacityPct) {
+    const op = clamp(Number(opacityPct || 60), 20, 100) / 100;
+    if (theme === 'black') {
+      return {
+        ink: (a) => `rgba(229, 196, 140, ${(a * op).toFixed(3)})`,
+        accent: (a) => `rgba(244, 243, 239, ${(a * op).toFixed(3)})`,
+      };
+    }
+    if (theme === 'ivory') {
+      return {
+        ink: (a) => `rgba(94, 78, 58, ${(a * op).toFixed(3)})`,
+        accent: (a) => `rgba(176, 134, 74, ${(a * op).toFixed(3)})`,
+      };
+    }
+    return {
+      ink: (a) => `rgba(28, 32, 42, ${(a * op).toFixed(3)})`,
+      accent: (a) => `rgba(164, 128, 76, ${(a * op).toFixed(3)})`,
+    };
+  }
+
+  function buildPatternLayer(pattern, W, H, theme, opacityPct) {
+    const wrap = document.createElement('div');
+    wrap.className = 'page-pattern-layer';
+    if (!pattern || pattern === 'none') return wrap;
+
+    const pal = getPatternPalette(theme, opacityPct);
+    const uid = `pzpat_${++patternUid}`;
+    let inner = '';
+
+    if (pattern === 'modern') {
+      // 1) 모던: 미세 도트 그리드 + 비대칭 기하학 원호·사선 + 좌우 세로 가이드 + 4코너 크로스(+)
+      const m = 34;
+      inner = `
+        <defs>
+          <pattern id="${uid}_dot" width="36" height="36" patternUnits="userSpaceOnUse">
+            <circle cx="18" cy="18" r="1.45" fill="${pal.ink(0.32)}" />
+          </pattern>
+        </defs>
+        <rect width="${W}" height="${H}" fill="url(#${uid}_dot)" />
+        <circle cx="${W * 0.92}" cy="${H * 0.11}" r="${W * 0.24}" fill="none" stroke="${pal.accent(0.28)}" stroke-width="1.4" />
+        <circle cx="${W * 0.92}" cy="${H * 0.11}" r="${W * 0.16}" fill="none" stroke="${pal.ink(0.16)}" stroke-width="0.9" stroke-dasharray="6 7" />
+        <circle cx="${W * 0.08}" cy="${H * 0.89}" r="${W * 0.21}" fill="none" stroke="${pal.accent(0.26)}" stroke-width="1.3" />
+        <line x1="${W * 0.64}" y1="0" x2="${W}" y2="${H * 0.25}" stroke="${pal.ink(0.18)}" stroke-width="1.0" />
+        <line x1="0" y1="${H * 0.76}" x2="${W * 0.36}" y2="${H}" stroke="${pal.ink(0.18)}" stroke-width="1.0" />
+        <line x1="${m}" y1="${H * 0.18}" x2="${m}" y2="${H * 0.82}" stroke="${pal.ink(0.22)}" stroke-width="1.0" />
+        <line x1="${W - m}" y1="${H * 0.18}" x2="${W - m}" y2="${H * 0.82}" stroke="${pal.ink(0.22)}" stroke-width="1.0" />
+        <line x1="${m - 6}" y1="${H * 0.5}" x2="${m + 6}" y2="${H * 0.5}" stroke="${pal.accent(0.45)}" stroke-width="1.3" />
+        <line x1="${W - m - 6}" y1="${H * 0.5}" x2="${W - m + 6}" y2="${H * 0.5}" stroke="${pal.accent(0.45)}" stroke-width="1.3" />
+        ${[
+          [m, m], [W - m, m], [m, H - m], [W - m, H - m],
+        ].map(([cx, cy]) => `
+          <line x1="${cx - 9}" y1="${cy}" x2="${cx + 9}" y2="${cy}" stroke="${pal.ink(0.55)}" stroke-width="1.4" />
+          <line x1="${cx}" y1="${cy - 9}" x2="${cx}" y2="${cy + 9}" stroke="${pal.ink(0.55)}" stroke-width="1.4" />
+        `).join('')}
+      `;
+    } else if (pattern === 'classic') {
+      // 2) 클래식: 다이아몬드 크로스해치 리넨 + 더블 액자 보더 + 4코너 마름모 오너먼트 + 중앙 장식
+      const o1 = 26;
+      const o2 = 38;
+      const d = 10;
+      const mx = W / 2;
+      inner = `
+        <defs>
+          <pattern id="${uid}_linen" width="44" height="44" patternUnits="userSpaceOnUse">
+            <path d="M 0 22 L 22 0 L 44 22 L 22 44 Z" fill="none" stroke="${pal.ink(0.15)}" stroke-width="0.9" />
+            <circle cx="22" cy="22" r="1.1" fill="${pal.accent(0.24)}" />
+          </pattern>
+        </defs>
+        <rect width="${W}" height="${H}" fill="url(#${uid}_linen)" />
+        <rect x="${o1}" y="${o1}" width="${W - o1 * 2}" height="${H - o1 * 2}" fill="none" stroke="${pal.ink(0.45)}" stroke-width="1.8" />
+        <rect x="${o2}" y="${o2}" width="${W - o2 * 2}" height="${H - o2 * 2}" fill="none" stroke="${pal.accent(0.48)}" stroke-width="1.0" />
+        ${[
+          [o2, o2], [W - o2, o2], [o2, H - o2], [W - o2, H - o2],
+        ].map(([cx, cy]) => `
+          <polygon points="${cx},${cy - d} ${cx + d},${cy} ${cx},${cy + d} ${cx - d},${cy}" fill="${pal.accent(0.38)}" stroke="${pal.ink(0.52)}" stroke-width="1.1" />
+        `).join('')}
+        <polygon points="${mx},${o1 - 5} ${mx + 7},${o1} ${mx},${o1 + 5} ${mx - 7},${o1}" fill="${pal.accent(0.55)}" />
+        <line x1="${mx - 42}" y1="${o1}" x2="${mx - 12}" y2="${o1}" stroke="${pal.accent(0.55)}" stroke-width="1.4" />
+        <line x1="${mx + 12}" y1="${o1}" x2="${mx + 42}" y2="${o1}" stroke="${pal.accent(0.55)}" stroke-width="1.4" />
+        <polygon points="${mx},${H - o1 - 5} ${mx + 7},${H - o1} ${mx},${H - o1 + 5} ${mx - 7},${H - o1}" fill="${pal.accent(0.55)}" />
+        <line x1="${mx - 42}" y1="${H - o1}" x2="${mx - 12}" y2="${H - o1}" stroke="${pal.accent(0.55)}" stroke-width="1.4" />
+        <line x1="${mx + 12}" y1="${H - o1}" x2="${mx + 42}" y2="${H - o1}" stroke="${pal.accent(0.55)}" stroke-width="1.4" />
+      `;
+    } else if (pattern === 'simple') {
+      // 3) 심플: 균일 미니멀 파인 스트라이프 + 초슬림 단일 보더 + 절제된 L자 코너
+      const m = 32;
+      const cl = 22;
+      inner = `
+        <defs>
+          <pattern id="${uid}_stripe" width="26" height="26" patternUnits="userSpaceOnUse">
+            <line x1="0" y1="26" x2="26" y2="26" stroke="${pal.ink(0.14)}" stroke-width="0.9" />
+          </pattern>
+        </defs>
+        <rect width="${W}" height="${H}" fill="url(#${uid}_stripe)" />
+        <rect x="${m}" y="${m}" width="${W - m * 2}" height="${H - m * 2}" fill="none" stroke="${pal.ink(0.28)}" stroke-width="1.1" />
+        <path d="M ${m} ${m + cl} L ${m} ${m} L ${m + cl} ${m}" fill="none" stroke="${pal.ink(0.55)}" stroke-width="2.0" />
+        <path d="M ${W - m - cl} ${m} L ${W - m} ${m} L ${W - m} ${m + cl}" fill="none" stroke="${pal.ink(0.55)}" stroke-width="2.0" />
+        <path d="M ${m} ${H - m - cl} L ${m} ${H - m} L ${m + cl} ${H - m}" fill="none" stroke="${pal.ink(0.55)}" stroke-width="2.0" />
+        <path d="M ${W - m - cl} ${H - m} L ${W - m} ${H - m} L ${W - m} ${H - m - cl}" fill="none" stroke="${pal.ink(0.55)}" stroke-width="2.0" />
+      `;
+    }
+
+    wrap.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${inner}</svg>`;
+    return wrap;
+  }
+
+  function drawPagePatternOnCanvas(ctx, cw, ch, W, H, pattern, theme, opacityPct) {
+    if (!pattern || pattern === 'none') return;
+    const pal = getPatternPalette(theme, opacityPct);
+    const sx = cw / W;
+    const sy = ch / H;
+    const sc = sx;
+
+    ctx.save();
+    if (pattern === 'modern') {
+      // 미세 도트 그리드
+      ctx.fillStyle = pal.ink(0.32);
+      const step = 36;
+      const r = 1.45 * sc;
+      for (let y = 18; y < H; y += step) {
+        for (let x = 18; x < W; x += step) {
+          ctx.beginPath();
+          ctx.arc(x * sx, y * sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // 원호 3종
+      ctx.strokeStyle = pal.accent(0.28);
+      ctx.lineWidth = 1.4 * sc;
+      ctx.beginPath();
+      ctx.arc(W * 0.92 * sx, H * 0.11 * sy, W * 0.24 * sc, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.setLineDash([6 * sc, 7 * sc]);
+      ctx.strokeStyle = pal.ink(0.16);
+      ctx.lineWidth = 0.9 * sc;
+      ctx.beginPath();
+      ctx.arc(W * 0.92 * sx, H * 0.11 * sy, W * 0.16 * sc, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = pal.accent(0.26);
+      ctx.lineWidth = 1.3 * sc;
+      ctx.beginPath();
+      ctx.arc(W * 0.08 * sx, H * 0.89 * sy, W * 0.21 * sc, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 대각선 + 좌우 세로 가이드
+      const m = 34;
+      ctx.strokeStyle = pal.ink(0.18);
+      ctx.lineWidth = 1.0 * sc;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.64 * sx, 0); ctx.lineTo(W * sx, H * 0.25 * sy);
+      ctx.moveTo(0, H * 0.76 * sy); ctx.lineTo(W * 0.36 * sx, H * sy);
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.ink(0.22);
+      ctx.beginPath();
+      ctx.moveTo(m * sx, H * 0.18 * sy); ctx.lineTo(m * sx, H * 0.82 * sy);
+      ctx.moveTo((W - m) * sx, H * 0.18 * sy); ctx.lineTo((W - m) * sx, H * 0.82 * sy);
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.accent(0.45);
+      ctx.lineWidth = 1.3 * sc;
+      ctx.beginPath();
+      ctx.moveTo((m - 6) * sx, H * 0.5 * sy); ctx.lineTo((m + 6) * sx, H * 0.5 * sy);
+      ctx.moveTo((W - m - 6) * sx, H * 0.5 * sy); ctx.lineTo((W - m + 6) * sx, H * 0.5 * sy);
+      ctx.stroke();
+
+      // 4코너 크로스(+)
+      ctx.strokeStyle = pal.ink(0.55);
+      ctx.lineWidth = 1.4 * sc;
+      [[m, m], [W - m, m], [m, H - m], [W - m, H - m]].forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.moveTo((cx - 9) * sx, cy * sy); ctx.lineTo((cx + 9) * sx, cy * sy);
+        ctx.moveTo(cx * sx, (cy - 9) * sy); ctx.lineTo(cx * sx, (cy + 9) * sy);
+        ctx.stroke();
+      });
+    } else if (pattern === 'classic') {
+      // 다이아몬드 리넨 패턴
+      const step = 44;
+      ctx.strokeStyle = pal.ink(0.15);
+      ctx.lineWidth = 0.9 * sc;
+      ctx.fillStyle = pal.accent(0.24);
+      for (let y = 0; y < H + step; y += step) {
+        for (let x = 0; x < W + step; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x * sx, (y + 22) * sy);
+          ctx.lineTo((x + 22) * sx, y * sy);
+          ctx.lineTo((x + 44) * sx, (y + 22) * sy);
+          ctx.lineTo((x + 22) * sx, (y + 44) * sy);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc((x + 22) * sx, (y + 22) * sy, 1.1 * sc, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // 더블 보더
+      const o1 = 26, o2 = 38, d = 10, mx = W / 2;
+      ctx.strokeStyle = pal.ink(0.45);
+      ctx.lineWidth = 1.8 * sc;
+      ctx.strokeRect(o1 * sx, o1 * sy, (W - o1 * 2) * sx, (H - o1 * 2) * sy);
+      ctx.strokeStyle = pal.accent(0.48);
+      ctx.lineWidth = 1.0 * sc;
+      ctx.strokeRect(o2 * sx, o2 * sy, (W - o2 * 2) * sx, (H - o2 * 2) * sy);
+
+      // 4코너 마름모 오너먼트
+      [[o2, o2], [W - o2, o2], [o2, H - o2], [W - o2, H - o2]].forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.moveTo(cx * sx, (cy - d) * sy);
+        ctx.lineTo((cx + d) * sx, cy * sy);
+        ctx.lineTo(cx * sx, (cy + d) * sy);
+        ctx.lineTo((cx - d) * sx, cy * sy);
+        ctx.closePath();
+        ctx.fillStyle = pal.accent(0.38);
+        ctx.fill();
+        ctx.strokeStyle = pal.ink(0.52);
+        ctx.lineWidth = 1.1 * sc;
+        ctx.stroke();
+      });
+
+      // 상하 중앙 마름모 디바이더
+      [o1, H - o1].forEach((cy) => {
+        ctx.fillStyle = pal.accent(0.55);
+        ctx.beginPath();
+        ctx.moveTo(mx * sx, (cy - 5) * sy);
+        ctx.lineTo((mx + 7) * sx, cy * sy);
+        ctx.lineTo(mx * sx, (cy + 5) * sy);
+        ctx.lineTo((mx - 7) * sx, cy * sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = pal.accent(0.55);
+        ctx.lineWidth = 1.4 * sc;
+        ctx.beginPath();
+        ctx.moveTo((mx - 42) * sx, cy * sy); ctx.lineTo((mx - 12) * sx, cy * sy);
+        ctx.moveTo((mx + 12) * sx, cy * sy); ctx.lineTo((mx + 42) * sx, cy * sy);
+        ctx.stroke();
+      });
+    } else if (pattern === 'simple') {
+      // 미니멀 파인 수평 스트라이프
+      ctx.strokeStyle = pal.ink(0.14);
+      ctx.lineWidth = 0.9 * sc;
+      for (let y = 26; y < H; y += 26) {
+        ctx.beginPath();
+        ctx.moveTo(0, y * sy);
+        ctx.lineTo(cw, y * sy);
+        ctx.stroke();
+      }
+      // 단일 슬림 프레임 + L자 코너
+      const m = 32, cl = 22;
+      ctx.strokeStyle = pal.ink(0.28);
+      ctx.lineWidth = 1.1 * sc;
+      ctx.strokeRect(m * sx, m * sy, (W - m * 2) * sx, (H - m * 2) * sy);
+
+      ctx.strokeStyle = pal.ink(0.55);
+      ctx.lineWidth = 2.0 * sc;
+      ctx.beginPath();
+      ctx.moveTo(m * sx, (m + cl) * sy); ctx.lineTo(m * sx, m * sy); ctx.lineTo((m + cl) * sx, m * sy);
+      ctx.moveTo((W - m - cl) * sx, m * sy); ctx.lineTo((W - m) * sx, m * sy); ctx.lineTo((W - m) * sx, (m + cl) * sy);
+      ctx.moveTo(m * sx, (H - m - cl) * sy); ctx.lineTo(m * sx, (H - m) * sy); ctx.lineTo((m + cl) * sx, (H - m) * sy);
+      ctx.moveTo((W - m - cl) * sx, (H - m) * sy); ctx.lineTo((W - m) * sx, (H - m) * sy); ctx.lineTo((W - m) * sx, (H - m - cl) * sy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // ==================== DOM 페이지 렌더링 ====================
   function buildPageElement(page, pageIdx, totalPages, isInteractive, isActivePage) {
     const spec = PAPER_SPECS[state.paperFormat];
     const W = spec.w;
     const H = spec.h;
+    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && page.coverStyle === 'bleed'));
 
     const el = document.createElement('div');
-    el.className = `album-page format-${state.paperFormat} theme-${state.theme} font-${state.fontStyle} ${isActivePage ? 'is-active-page' : ''}`;
+    el.className = `album-page format-${state.paperFormat} theme-${state.theme} font-${state.fontStyle} ${hasPat ? 'has-pattern' : ''} ${isActivePage ? 'is-active-page' : ''}`;
     el.style.setProperty('--title-scale', (state.titleSize / 100).toFixed(2));
     el.style.setProperty('--track-scale', (state.tracking / 100).toFixed(2));
+
+    if (hasPat) {
+      el.appendChild(buildPatternLayer(state.bgPattern, W, H, state.theme, state.patternOpacity));
+    }
 
     if (isInteractive && !isActivePage) {
       el.style.cursor = 'pointer';
@@ -1062,6 +1346,17 @@
     document.getElementById('inCoverDate').value = c.date || '';
 
     document.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b.dataset.theme === state.theme));
+    const curPat = state.bgPattern || 'none';
+    document.querySelectorAll('[data-pattern]').forEach((b) => b.classList.toggle('active', b.dataset.pattern === curPat));
+    const patBadge = document.getElementById('patternDescBadge');
+    if (patBadge) patBadge.textContent = PATTERN_LABELS[curPat] || '없음';
+    const patOpRow = document.getElementById('patternOpacityRow');
+    if (patOpRow) patOpRow.style.display = curPat !== 'none' ? 'flex' : 'none';
+    const patOpRange = document.getElementById('rangePatternOpacity');
+    if (patOpRange) patOpRange.value = state.patternOpacity || 60;
+    const patOpVal = document.getElementById('valPatternOpacity');
+    if (patOpVal) patOpVal.textContent = `${state.patternOpacity || 60}%`;
+
     document.getElementById('selectFontStyle').value = state.fontStyle;
     document.getElementById('rangeTitleSize').value = state.titleSize;
     document.getElementById('valTitleSize').textContent = `${state.titleSize}%`;
@@ -1116,8 +1411,10 @@
     ctx.rect(x, y, w, h);
     ctx.clip();
 
-    ctx.fillStyle = slotBg;
-    ctx.fillRect(x, y, w, h);
+    if (slotBg) {
+      ctx.fillStyle = slotBg;
+      ctx.fillRect(x, y, w, h);
+    }
 
     const imgRatio = img.naturalWidth / img.naturalHeight;
     const boxRatio = w / h;
@@ -1188,6 +1485,11 @@
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, cw, ch);
 
+    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && page.coverStyle === 'bleed'));
+    if (hasPat) {
+      drawPagePatternOnCanvas(ctx, cw, ch, spec.w, spec.h, state.bgPattern, state.theme, state.patternOpacity);
+    }
+
     if (page.type === 'cover') {
       const { photoRect } = computeCoverLayout(page, spec.w, spec.h, state.padding);
       const slot = page.slots[0];
@@ -1195,7 +1497,8 @@
       drawSlotOnCanvas(
         ctx, img, slot,
         photoRect.x * scale, photoRect.y * scale, photoRect.w * scale, photoRect.h * scale,
-        pal.soft, page.coverStyle === 'bleed'
+        hasPat && page.coverStyle !== 'bleed' && slot.fitContain !== false ? null : pal.soft,
+        page.coverStyle === 'bleed'
       );
 
       if (page.coverStyle === 'bleed' && hasCoverMetaText()) {
@@ -1310,7 +1613,9 @@
     const { rects } = computeInnerPageLayout(page, spec.w, spec.h, state.padding, state.gap, state.showPageNum);
     const imgs = await Promise.all(page.slots.map((s) => loadImageObj(s.src)));
     rects.forEach((r, idx) => {
-      drawSlotOnCanvas(ctx, imgs[idx], page.slots[idx], r.x * scale, r.y * scale, r.w * scale, r.h * scale, pal.soft, false);
+      const slot = page.slots[idx];
+      const slotBg = hasPat && slot.fitContain !== false ? null : pal.soft;
+      drawSlotOnCanvas(ctx, imgs[idx], slot, r.x * scale, r.y * scale, r.w * scale, r.h * scale, slotBg, false);
     });
 
     if (state.showPageNum) {
@@ -1640,6 +1945,20 @@
       syncInspector();
       renderStage();
     }));
+    // 여백 배경 패턴 선택 (없음 / 모던 / 클래식 / 심플) & 강도 조절
+    document.querySelectorAll('[data-pattern]').forEach((b) => b.addEventListener('click', () => {
+      state.bgPattern = b.dataset.pattern;
+      saveState();
+      syncInspector();
+      renderStage();
+      showToast(`여백 패턴을 [${PATTERN_LABELS[state.bgPattern] || '없음'}](으)로 적용했습니다.`);
+    }));
+    document.getElementById('rangePatternOpacity').addEventListener('input', (e) => {
+      state.patternOpacity = Number(e.target.value);
+      document.getElementById('valPatternOpacity').textContent = `${state.patternOpacity}%`;
+      saveState();
+      renderStage();
+    });
     document.getElementById('selectFontStyle').addEventListener('change', (e) => {
       state.fontStyle = e.target.value;
       saveState();
