@@ -154,6 +154,32 @@
           <div id="weightSlidersWrap" class="weight-sliders"></div>
         </div>
 
+        <!-- 페이지별 자유 텍스트 (캡션 · 문구 + 폰트 크기 조정) -->
+        <div id="pageTextGroup" class="control-group">
+          <div class="group-title-row">
+            <label class="group-title">현재 페이지 텍스트 (캡션 · 문구)</label>
+            <button id="btnClearPageText" class="btn-link" type="button">지우기</button>
+          </div>
+          <div class="field">
+            <textarea id="inPageText" rows="2" placeholder="이 페이지에 넣을 문구를 입력하세요 (Enter로 줄바꿈 가능, 빈칸이면 미표시)"></textarea>
+          </div>
+          <div class="slider-field">
+            <div class="slider-head"><span>텍스트 폰트 크기</span><strong id="valPageFontSize">100%</strong></div>
+            <input type="range" id="rangePageFontSize" min="60" max="180" step="5" value="100" />
+          </div>
+          <div class="group-title-row">
+            <div class="mini-seg">
+              <button type="button" class="mini-seg-btn" data-cap-pos="top">상단</button>
+              <button type="button" class="mini-seg-btn active" data-cap-pos="bottom">하단</button>
+            </div>
+            <div class="mini-seg">
+              <button type="button" class="mini-seg-btn" data-cap-align="left">좌</button>
+              <button type="button" class="mini-seg-btn active" data-cap-align="center">중앙</button>
+              <button type="button" class="mini-seg-btn" data-cap-align="right">우</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 여백 배경 패턴 (가로·세로 배치 여백 채움) -->
         <div class="control-group">
           <div class="group-title-row">

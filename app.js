@@ -197,20 +197,66 @@
     return list;
   }
 
+  function ensurePageCaption(page) {
+    if (!page.caption || typeof page.caption !== 'object') {
+      page.caption = { text: '', fontSize: 100, pos: 'bottom', align: 'center' };
+    }
+    return page.caption;
+  }
+
+  function computeCaptionZone(page, W, H, pad, gap, footH) {
+    const cap = page && page.caption;
+    const raw = cap && typeof cap.text === 'string' ? cap.text.trim() : '';
+    if (!raw) return { y0: pad, ih: H - pad * 2 - footH, captionRect: null };
+
+    const fScale = clamp(Number(cap.fontSize || 100), 60, 180) / 100;
+    const basePx = 23 * fScale; // 2.3cqw
+    const iw = W - pad * 2;
+    const approxCols = Math.max(10, Math.floor(iw / (basePx * 0.72)));
+    const rawLines = raw.split(/\r?\n/);
+    const estLines = rawLines.reduce((acc, ln) => {
+      const units = Array.from(ln).reduce((s, ch) => s + (/[\u3131-\uD79D\u4E00-\u9FFF]/.test(ch) ? 1.45 : 0.9), 0);
+      return acc + Math.max(1, Math.ceil(units / approxCols));
+    }, 0);
+
+    const capH = Math.min(
+      Math.round(H * 0.28),
+      Math.max(Math.round(basePx * 1.6 + 16), Math.round(estLines * basePx * 1.44 + 22))
+    );
+    const availH = H - pad * 2 - footH;
+    const photoH = Math.max(Math.round(availH * 0.55), availH - capH - gap);
+
+    if (cap.pos === 'top') {
+      return {
+        y0: pad + capH + gap,
+        ih: photoH,
+        captionRect: { x: pad, y: pad, w: iw, h: capH },
+      };
+    }
+    return {
+      y0: pad,
+      ih: photoH,
+      captionRect: { x: pad, y: pad + photoH + gap, w: iw, h: capH },
+    };
+  }
+
   // ==================== 핵심: 가로·세로 자동 적응 + 크기 연동 변형 레이아웃 엔진 ====================
   /**
-   * 가상 페이지(W x H) 안에서 현재 내지 페이지의 각 슬롯 좌표 [{x,y,w,h}]와
-   * 실시간 변형 라벨을 계산 (DOM과 PDF Canvas 100% 단일 소스 공유!)
+   * 가상 페이지(W x H) 안에서 현재 내지 페이지의 각 슬롯 좌표 [{x,y,w,h}],
+   * 캡션 영역(captionRect), 실시간 변형 라벨을 계산 (DOM과 PDF Canvas 100% 단일 소스 공유!)
    */
   function computeInnerPageLayout(page, W, H, padPct, gapPct, reserveFooter) {
     const pad = Math.round(W * 0.062 * (padPct / 100));
     const gap = Math.round(W * 0.024 * (gapPct / 100));
     const footH = reserveFooter ? Math.round(H * 0.045) : 0;
+    const { y0, ih, captionRect } = computeCaptionZone(page, W, H, pad, gap, footH);
+    const inner = computeInnerSlotsGeometry(page, W, H, pad, gap, y0, ih);
+    return { ...inner, captionRect };
+  }
 
+  function computeInnerSlotsGeometry(page, W, H, pad, gap, y0, ih) {
     const x0 = pad;
-    const y0 = pad;
     const iw = W - pad * 2;
-    const ih = H - pad * 2 - footH;
     const slots = page.slots || [];
     const n = slots.length;
 
@@ -1038,14 +1084,30 @@
       return el;
     }
 
-    // 3) 내지 페이지 (1~3장 적응형 변형 레이아웃)
-    const { rects } = computeInnerPageLayout(page, W, H, state.padding, state.gap, state.showPageNum);
+    // 3) 내지 페이지 (1~4장 적응형 변형 레이아웃 + 페이지별 텍스트 캡션)
+    const { rects, captionRect } = computeInnerPageLayout(page, W, H, state.padding, state.gap, state.showPageNum);
     rects.forEach((rect, sIdx) => {
       const slot = page.slots[sIdx];
       if (!slot) return;
       const slotEl = createSlotElement(slot, rect, W, H, sIdx, isInteractive && isActivePage, false);
       el.appendChild(slotEl);
     });
+
+    if (captionRect && page.caption && page.caption.text && page.caption.text.trim()) {
+      const cap = page.caption;
+      const capEl = document.createElement('div');
+      capEl.className = `page-caption-block align-${cap.align || 'center'}`;
+      capEl.style.left = `${(captionRect.x / W) * 100}%`;
+      capEl.style.top = `${(captionRect.y / H) * 100}%`;
+      capEl.style.width = `${(captionRect.w / W) * 100}%`;
+      capEl.style.height = `${(captionRect.h / H) * 100}%`;
+      capEl.style.setProperty('--cap-scale', ((cap.fontSize || 100) / 100).toFixed(2));
+      const inner = document.createElement('div');
+      inner.className = 'page-caption-inner';
+      inner.textContent = cap.text.trim();
+      capEl.appendChild(inner);
+      el.appendChild(capEl);
+    }
 
     if (state.showPageNum) {
       const foot = document.createElement('div');
@@ -1288,12 +1350,13 @@
       const meta = document.createElement('div');
       meta.className = 'page-thumb-meta';
       const title = pg.type === 'cover' ? `P1 · 표지` : pg.type === 'backcover' ? `P${idx + 1} · 뒷표지` : `P${idx + 1} · 내지`;
+      const hasCap = pg.type === 'inner' && pg.caption && pg.caption.text && pg.caption.text.trim();
       const sub =
         pg.type === 'cover'
           ? '대표 1컷 + 메타'
           : pg.type === 'backcover'
           ? '스펙 · 연락처'
-          : `${pg.slots.length}장 (${pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH))).join('·')})`;
+          : `${pg.slots.length}장 (${pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH))).join('·')})${hasCap ? ' · T' : ''}`;
       meta.innerHTML = `<span class="page-thumb-title">${title}</span><span class="page-thumb-sub">${sub}</span>`;
 
       item.appendChild(mini);
@@ -1373,6 +1436,7 @@
     document.getElementById('coverLayoutBox').style.display = isCover ? 'flex' : 'none';
     document.getElementById('innerLayoutBox').style.display = isInner ? 'flex' : 'none';
     document.getElementById('sizeMorphGroup').style.display = isBack ? 'none' : 'flex';
+    document.getElementById('pageTextGroup').style.display = isInner ? 'flex' : 'none';
     document.getElementById('pageOrderGroup').style.display = isInner ? 'flex' : 'none';
 
     if (isCover) {
@@ -1397,6 +1461,19 @@
 
       const oCounts = pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH)));
       document.getElementById('pageOrientSummary').textContent = oCounts.join(' + ');
+
+      // 페이지별 자유 텍스트 동기화
+      const cap = ensurePageCaption(pg);
+      const txtEl = document.getElementById('inPageText');
+      if (document.activeElement !== txtEl) txtEl.value = cap.text || '';
+      document.getElementById('rangePageFontSize').value = cap.fontSize || 100;
+      document.getElementById('valPageFontSize').textContent = `${cap.fontSize || 100}%`;
+      document.querySelectorAll('[data-cap-pos]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.capPos === (cap.pos || 'bottom'));
+      });
+      document.querySelectorAll('[data-cap-align]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.capAlign === (cap.align || 'center'));
+      });
     }
 
     // 사진 크기 조절 슬라이더(변형 엔진 직접 제어!)
@@ -1756,13 +1833,61 @@
     }
 
     // 내지 페이지
-    const { rects } = computeInnerPageLayout(page, spec.w, spec.h, state.padding, state.gap, state.showPageNum);
+    const { rects, captionRect } = computeInnerPageLayout(page, spec.w, spec.h, state.padding, state.gap, state.showPageNum);
     const imgs = await Promise.all(page.slots.map((s) => loadImageObj(s.src)));
     rects.forEach((r, idx) => {
       const slot = page.slots[idx];
       const slotBg = hasPat && slot.fitContain !== false ? null : pal.soft;
       drawSlotOnCanvas(ctx, imgs[idx], slot, r.x * scale, r.y * scale, r.w * scale, r.h * scale, slotBg, false);
     });
+
+    // 페이지별 자유 텍스트(캡션) Canvas 1:1 렌더링
+    if (captionRect && page.caption && page.caption.text && page.caption.text.trim()) {
+      const cap = page.caption;
+      const fScale = clamp(Number(cap.fontSize || 100), 60, 180) / 100;
+      const fontPx = Math.round(cw * 0.023 * fScale);
+      const lineH = Math.round(fontPx * 1.38);
+      const boxX = captionRect.x * scale;
+      const boxY = captionRect.y * scale;
+      const boxW = captionRect.w * scale;
+      const boxH = captionRect.h * scale;
+      const align = cap.align || 'center';
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.clip();
+      ctx.fillStyle = pal.fg;
+      ctx.font = `${dispWeight} ${fontPx}px ${dispFont}`;
+      ctx.textBaseline = 'middle';
+
+      // 줄바꿈(\n) 및 폭 초과 자동 줄바꿈 처리
+      const wrapped = [];
+      cap.text.trim().split(/\r?\n/).forEach((para) => {
+        if (!para) { wrapped.push(''); return; }
+        let line = '';
+        for (const ch of Array.from(para)) {
+          const test = line + ch;
+          if (line && ctx.measureText(test).width > boxW * 0.98) {
+            wrapped.push(line);
+            line = ch;
+          } else {
+            line = test;
+          }
+        }
+        if (line) wrapped.push(line);
+      });
+
+      const totalTextH = wrapped.length * lineH;
+      let startY = boxY + (boxH - totalTextH) / 2 + lineH / 2;
+      const anchorX = align === 'left' ? boxX : align === 'right' ? boxX + boxW : boxX + boxW / 2;
+      const trackPx = Math.round(fontPx * 0.05);
+      wrapped.forEach((ln) => {
+        drawTracked(ctx, ln, anchorX, startY, trackPx, align);
+        startY += lineH;
+      });
+      ctx.restore();
+    }
 
     if (state.showPageNum) {
       ctx.fillStyle = pal.muted;
@@ -1960,6 +2085,53 @@
       if (!pg || !pg.slots) return;
       const val = pg.slots.length === 1 ? 88 : 50;
       pg.slots.forEach((s) => { s.weight = val; });
+      saveState();
+      renderAll();
+    });
+
+    // 페이지별 자유 텍스트(캡션) & 폰트 크기/위치/정렬
+    document.getElementById('inPageText').addEventListener('input', (e) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.text = e.target.value;
+      saveState();
+      renderPageRail(getDisplayPages());
+      renderStage();
+    });
+    document.getElementById('rangePageFontSize').addEventListener('input', (e) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.fontSize = Number(e.target.value);
+      document.getElementById('valPageFontSize').textContent = `${cap.fontSize}%`;
+      saveState();
+      renderStage();
+    });
+    document.querySelectorAll('[data-cap-pos]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.pos = b.dataset.capPos;
+      saveState();
+      syncInspector();
+      renderStage();
+    }));
+    document.querySelectorAll('[data-cap-align]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.align = b.dataset.capAlign;
+      saveState();
+      syncInspector();
+      renderStage();
+    }));
+    document.getElementById('btnClearPageText').addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.text = '';
+      document.getElementById('inPageText').value = '';
       saveState();
       renderAll();
     });
