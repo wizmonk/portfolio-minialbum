@@ -199,7 +199,12 @@
 
   function ensurePageCaption(page) {
     if (!page.caption || typeof page.caption !== 'object') {
-      page.caption = { text: '', fontSize: 100, pos: 'bottom', align: 'center' };
+      page.caption = { text: '', fontSize: 100, pos: 'bottom', align: 'center', x: 50, y: 80, color: 'auto', bgPill: false };
+    } else {
+      if (typeof page.caption.x !== 'number') page.caption.x = 50;
+      if (typeof page.caption.y !== 'number') page.caption.y = 80;
+      if (!page.caption.color) page.caption.color = 'auto';
+      if (typeof page.caption.bgPill !== 'boolean') page.caption.bgPill = false;
     }
     return page.caption;
   }
@@ -208,6 +213,11 @@
     const cap = page && page.caption;
     const raw = cap && typeof cap.text === 'string' ? cap.text.trim() : '';
     if (!raw) return { y0: pad, ih: H - pad * 2 - footH, captionRect: null };
+
+    // 사진 위 자유 이동(overlay) 모드: 사진 영역을 줄이지 않고 전체 공간 유지!
+    if (cap.pos === 'overlay') {
+      return { y0: pad, ih: H - pad * 2 - footH, captionRect: { overlay: true } };
+    }
 
     const fScale = clamp(Number(cap.fontSize || 100), 60, 180) / 100;
     const basePx = 23 * fScale; // 2.3cqw
@@ -266,8 +276,8 @@
     const ratios = slots.map((s) => (s.natW && s.natH ? s.natW / s.natH : 0.667));
     const weights = slots.map((s) => clamp(Number(s.weight || 60), 30, 100));
 
-    // Helper: 박스 안에 사진의 자연 비율을 최대한 존중하는 sub-rect 맞춤 (여백 미학)
-    function fitBoxToRatio(bx, by, bw, bh, targetRatio, scaleFactor = 1.0, align = 'center') {
+    // Helper: 박스 안에 사진의 자연 비율을 최대한 존중하는 sub-rect 맞춤 (상하·좌우 얼라인 지원)
+    function fitBoxToRatio(bx, by, bw, bh, targetRatio, scaleFactor = 1.0, align = 'center', valign = 'center') {
       const sw = bw * scaleFactor;
       const sh = bh * scaleFactor;
       let rw, rh;
@@ -279,11 +289,11 @@
         rh = sw / targetRatio;
       }
       const rx = align === 'left' ? bx : align === 'right' ? bx + (bw - rw) : bx + (bw - rw) / 2;
-      const ry = by + (bh - rh) / 2;
+      const ry = valign === 'top' ? by : valign === 'bottom' ? by + (bh - rh) : by + (bh - rh) / 2;
       return { x: rx, y: ry, w: rw, h: rh };
     }
 
-    // ---------- 1장 레이아웃 (크기 슬라이더 55~100% -> 3단계 자동 변형) ----------
+    // ---------- 1장 레이아웃 (크기 슬라이더 50~100% -> 3단계 자동 변형 + 상하·좌우 얼라인) ----------
     if (n === 1) {
       const sz = clamp(weights[0], 50, 100);
       if (sz >= 98) {
@@ -292,16 +302,18 @@
           label: `풀블리드 전면 (1장 · ${orientLabel(orients[0])})`,
         };
       }
+      const hAl = page.align || 'center';
+      const vAl = page.valign || 'center';
       if (sz >= 76) {
         const sc = 0.72 + ((sz - 76) / 22) * 0.28; // 0.72 ~ 1.0
-        const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, 'center');
+        const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, hAl, vAl);
         return {
           rects: [rect],
           label: `갤러리 여백형 (1장 · ${orientLabel(orients[0])})`,
         };
       }
       const sc = 0.48 + ((sz - 50) / 26) * 0.24; // 0.48 ~ 0.72
-      const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, page.align || 'center');
+      const rect = fitBoxToRatio(x0, y0, iw, ih, ratios[0], sc, hAl, vAl);
       return {
         rects: [rect],
         label: `아틀리에 포커스형 (1장 · ${orientLabel(orients[0])})`,
@@ -1094,18 +1106,32 @@
     });
 
     if (captionRect && page.caption && page.caption.text && page.caption.text.trim()) {
-      const cap = page.caption;
+      const cap = ensurePageCaption(page);
       const capEl = document.createElement('div');
-      capEl.className = `page-caption-block align-${cap.align || 'center'}`;
-      capEl.style.left = `${(captionRect.x / W) * 100}%`;
-      capEl.style.top = `${(captionRect.y / H) * 100}%`;
-      capEl.style.width = `${(captionRect.w / W) * 100}%`;
-      capEl.style.height = `${(captionRect.h / H) * 100}%`;
+      const isOverlay = Boolean(captionRect.overlay);
+      const colorCls = isOverlay ? `cap-color-${cap.color || 'auto'}` : '';
+      const pillCls = isOverlay && cap.bgPill ? 'has-pill' : '';
+      capEl.className = `page-caption-block align-${cap.align || 'center'} ${isOverlay ? 'is-overlay' : ''} ${colorCls} ${pillCls}`.trim();
       capEl.style.setProperty('--cap-scale', ((cap.fontSize || 100) / 100).toFixed(2));
+
+      if (isOverlay) {
+        capEl.style.left = `${clamp(cap.x, 8, 92)}%`;
+        capEl.style.top = `${clamp(cap.y, 6, 94)}%`;
+      } else {
+        capEl.style.left = `${(captionRect.x / W) * 100}%`;
+        capEl.style.top = `${(captionRect.y / H) * 100}%`;
+        capEl.style.width = `${(captionRect.w / W) * 100}%`;
+        capEl.style.height = `${(captionRect.h / H) * 100}%`;
+      }
+
       const inner = document.createElement('div');
       inner.className = 'page-caption-inner';
       inner.textContent = cap.text.trim();
       capEl.appendChild(inner);
+      if (isOverlay && isInteractive && isActivePage) {
+        capEl.title = '드래그하여 사진 위 원하는 위치로 이동하세요';
+        attachCaptionDrag(capEl, el, page);
+      }
       el.appendChild(capEl);
     }
 
@@ -1189,6 +1215,48 @@
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+  }
+
+  // 사진 위 자유 이동 오버레이 텍스트 드래그 핸들러
+  function attachCaptionDrag(capEl, pageEl, page) {
+    let dragging = false, sx = 0, sy = 0, ox = 50, oy = 80;
+    capEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const cap = ensurePageCaption(page);
+      dragging = true;
+      sx = e.clientX; sy = e.clientY;
+      ox = cap.x; oy = cap.y;
+      capEl.classList.add('is-dragging');
+      document.body.style.userSelect = 'none';
+      try { window.getSelection && window.getSelection().removeAllRanges(); } catch {}
+      try { capEl.setPointerCapture(e.pointerId); } catch {}
+    });
+    capEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      const r = pageEl.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const cap = ensurePageCaption(page);
+      cap.x = clamp(Math.round(ox + ((e.clientX - sx) / r.width) * 100), 8, 92);
+      cap.y = clamp(Math.round(oy + ((e.clientY - sy) / r.height) * 100), 6, 94);
+      capEl.style.left = `${cap.x}%`;
+      capEl.style.top = `${cap.y}%`;
+      const rx = document.getElementById('rangeCapX');
+      const ry = document.getElementById('rangeCapY');
+      if (rx) { rx.value = cap.x; document.getElementById('valCapX').textContent = `${cap.x}%`; }
+      if (ry) { ry.value = cap.y; document.getElementById('valCapY').textContent = `${cap.y}%`; }
+    });
+    const end = (e) => {
+      if (!dragging) return;
+      if (e) e.stopPropagation();
+      dragging = false;
+      capEl.classList.remove('is-dragging');
+      document.body.style.userSelect = '';
+      saveState();
+    };
+    capEl.addEventListener('pointerup', end);
+    capEl.addEventListener('pointercancel', end);
   }
 
   // ==================== 스마트 자동 페이지 구성 (10장 내외 최적 배분) ====================
@@ -1457,6 +1525,9 @@
       document.querySelectorAll('[data-align]').forEach((b) => {
         b.classList.toggle('active', b.dataset.align === (pg.align || 'center'));
       });
+      document.querySelectorAll('[data-valign]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.valign === (pg.valign || 'center'));
+      });
       document.getElementById('slotSwapRow').style.display = cnt > 1 ? 'grid' : 'none';
 
       const oCounts = pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH)));
@@ -1474,6 +1545,17 @@
       document.querySelectorAll('[data-cap-align]').forEach((b) => {
         b.classList.toggle('active', b.dataset.capAlign === (cap.align || 'center'));
       });
+      const isOv = cap.pos === 'overlay';
+      const ovBox = document.getElementById('capOverlayControls');
+      if (ovBox) ovBox.style.display = isOv ? 'flex' : 'none';
+      document.getElementById('rangeCapX').value = cap.x;
+      document.getElementById('valCapX').textContent = `${cap.x}%`;
+      document.getElementById('rangeCapY').value = cap.y;
+      document.getElementById('valCapY').textContent = `${cap.y}%`;
+      document.querySelectorAll('[data-cap-color]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.capColor === (cap.color || 'auto'));
+      });
+      document.getElementById('chkCapBgPill').checked = Boolean(cap.bgPill);
     }
 
     // 사진 크기 조절 슬라이더(변형 엔진 직접 제어!)
@@ -1615,6 +1697,14 @@
     document.getElementById('valContrast').textContent = `${s.contrast}%`;
     document.getElementById('chkGrayscale').checked = Boolean(s.grayscale);
     document.getElementById('chkFitContain').checked = s.fitContain !== false;
+
+    // 프레임 내 좌우·상하 얼라인 버튼 활성 동기화
+    document.querySelectorAll('[data-slot-align-x]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.slotAlignX) === Number(s.panX));
+    });
+    document.querySelectorAll('[data-slot-align-y]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.slotAlignY) === Number(s.panY));
+    });
   }
 
   // ==================== 고화질 다중 페이지 PDF Canvas 렌더러 ====================
@@ -1841,34 +1931,28 @@
       drawSlotOnCanvas(ctx, imgs[idx], slot, r.x * scale, r.y * scale, r.w * scale, r.h * scale, slotBg, false);
     });
 
-    // 페이지별 자유 텍스트(캡션) Canvas 1:1 렌더링
+    // 페이지별 자유 텍스트(캡션) Canvas 1:1 렌더링 (상단/하단 + 사진 위 자유 이동 오버레이 지원)
     if (captionRect && page.caption && page.caption.text && page.caption.text.trim()) {
-      const cap = page.caption;
+      const cap = ensurePageCaption(page);
       const fScale = clamp(Number(cap.fontSize || 100), 60, 180) / 100;
       const fontPx = Math.round(cw * 0.023 * fScale);
       const lineH = Math.round(fontPx * 1.38);
-      const boxX = captionRect.x * scale;
-      const boxY = captionRect.y * scale;
-      const boxW = captionRect.w * scale;
-      const boxH = captionRect.h * scale;
       const align = cap.align || 'center';
+      const trackPx = Math.round(fontPx * 0.05);
+      const isOverlay = Boolean(captionRect.overlay);
 
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(boxX, boxY, boxW, boxH);
-      ctx.clip();
-      ctx.fillStyle = pal.fg;
       ctx.font = `${dispWeight} ${fontPx}px ${dispFont}`;
       ctx.textBaseline = 'middle';
 
-      // 줄바꿈(\n) 및 폭 초과 자동 줄바꿈 처리
+      const maxWrapW = isOverlay ? cw * 0.82 : captionRect.w * scale * 0.98;
       const wrapped = [];
       cap.text.trim().split(/\r?\n/).forEach((para) => {
         if (!para) { wrapped.push(''); return; }
         let line = '';
         for (const ch of Array.from(para)) {
           const test = line + ch;
-          if (line && ctx.measureText(test).width > boxW * 0.98) {
+          if (line && ctx.measureText(test).width + trackPx * test.length > maxWrapW) {
             wrapped.push(line);
             line = ch;
           } else {
@@ -1879,13 +1963,79 @@
       });
 
       const totalTextH = wrapped.length * lineH;
-      let startY = boxY + (boxH - totalTextH) / 2 + lineH / 2;
-      const anchorX = align === 'left' ? boxX : align === 'right' ? boxX + boxW : boxX + boxW / 2;
-      const trackPx = Math.round(fontPx * 0.05);
-      wrapped.forEach((ln) => {
-        drawTracked(ctx, ln, anchorX, startY, trackPx, align);
-        startY += lineH;
-      });
+
+      if (isOverlay) {
+        // 오버레이 텍스트 폭·중심 계산
+        let maxLineW = 0;
+        wrapped.forEach((ln) => {
+          const chars = Array.from(ln);
+          const w = chars.reduce((s, ch) => s + ctx.measureText(ch).width, 0) + trackPx * Math.max(0, chars.length - 1);
+          if (w > maxLineW) maxLineW = w;
+        });
+        const padX = Math.round(cw * 0.024);
+        const padY = Math.round(cw * 0.012);
+        const pillW = maxLineW + padX * 2;
+        const pillH = totalTextH + padY * 2;
+        const cx = clamp((cw * cap.x) / 100, pillW / 2 + cw * 0.02, cw - pillW / 2 - cw * 0.02);
+        const cy = clamp((ch * cap.y) / 100, pillH / 2 + ch * 0.02, ch - pillH / 2 - ch * 0.02);
+
+        const colMode = cap.color || 'auto';
+        const fgColor =
+          colMode === 'white' ? '#ffffff'
+            : colMode === 'dark' ? '#141416'
+            : colMode === 'gold' ? '#f0d39a'
+            : pal.fg;
+
+        if (cap.bgPill) {
+          const isLightPill = colMode === 'dark' || (colMode === 'auto' && state.theme !== 'black');
+          ctx.fillStyle = isLightPill ? 'rgba(255, 255, 255, 0.80)' : 'rgba(14, 16, 21, 0.64)';
+          const rx = cx - pillW / 2;
+          const ry = cy - pillH / 2;
+          const rad = Math.round(cw * 0.011);
+          ctx.beginPath();
+          ctx.moveTo(rx + rad, ry);
+          ctx.lineTo(rx + pillW - rad, ry);
+          ctx.quadraticCurveTo(rx + pillW, ry, rx + pillW, ry + rad);
+          ctx.lineTo(rx + pillW, ry + pillH - rad);
+          ctx.quadraticCurveTo(rx + pillW, ry + pillH, rx + pillW - rad, ry + pillH);
+          ctx.lineTo(rx + rad, ry + pillH);
+          ctx.quadraticCurveTo(rx, ry + pillH, rx, ry + pillH - rad);
+          ctx.lineTo(rx, ry + rad);
+          ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+          ctx.closePath();
+          ctx.fill();
+        } else if (colMode === 'white' || colMode === 'gold') {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
+          ctx.shadowBlur = Math.round(cw * 0.012);
+          ctx.shadowOffsetY = Math.round(cw * 0.0025);
+        } else if (colMode === 'dark') {
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+          ctx.shadowBlur = Math.round(cw * 0.008);
+        }
+
+        ctx.fillStyle = fgColor;
+        let startY = cy - totalTextH / 2 + lineH / 2;
+        const anchorX = align === 'left' ? cx - maxLineW / 2 : align === 'right' ? cx + maxLineW / 2 : cx;
+        wrapped.forEach((ln) => {
+          drawTracked(ctx, ln, anchorX, startY, trackPx, align);
+          startY += lineH;
+        });
+      } else {
+        const boxX = captionRect.x * scale;
+        const boxY = captionRect.y * scale;
+        const boxW = captionRect.w * scale;
+        const boxH = captionRect.h * scale;
+        ctx.beginPath();
+        ctx.rect(boxX, boxY, boxW, boxH);
+        ctx.clip();
+        ctx.fillStyle = pal.fg;
+        let startY = boxY + (boxH - totalTextH) / 2 + lineH / 2;
+        const anchorX = align === 'left' ? boxX : align === 'right' ? boxX + boxW : boxX + boxW / 2;
+        wrapped.forEach((ln) => {
+          drawTracked(ctx, ln, anchorX, startY, trackPx, align);
+          startY += lineH;
+        });
+      }
       ctx.restore();
     }
 
@@ -2075,8 +2225,49 @@
       const pg = state.pages[state.activePageIdx];
       if (!pg || pg.type !== 'inner') return;
       pg.align = b.dataset.align;
+      if (pg.slots.length === 1) {
+        pg.slots[0].panX = pg.align === 'left' ? 0 : pg.align === 'right' ? 100 : 50;
+      }
       saveState();
       renderAll();
+    }));
+    document.querySelectorAll('[data-valign]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      pg.valign = b.dataset.valign;
+      if (pg.slots.length === 1) {
+        pg.slots[0].panY = pg.valign === 'top' ? 0 : pg.valign === 'bottom' ? 100 : 50;
+      }
+      saveState();
+      renderAll();
+    }));
+
+    // 프레임 내 슬롯 원클릭 좌우·상하 얼라인 (fitContain 여백 및 1장 페이지 모두 연동)
+    document.querySelectorAll('[data-slot-align-x]').forEach((b) => b.addEventListener('click', () => {
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+      if (!s) return;
+      const px = Number(b.dataset.slotAlignX);
+      s.panX = px;
+      if (pg.type === 'inner' && pg.slots.length === 1) {
+        pg.align = px === 0 ? 'left' : px === 100 ? 'right' : 'center';
+      }
+      saveState();
+      renderStage();
+      syncInspector();
+    }));
+    document.querySelectorAll('[data-slot-align-y]').forEach((b) => b.addEventListener('click', () => {
+      const pg = getDisplayPages()[state.activePageIdx];
+      const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
+      if (!s) return;
+      const py = Number(b.dataset.slotAlignY);
+      s.panY = py;
+      if (pg.type === 'inner' && pg.slots.length === 1) {
+        pg.valign = py === 0 ? 'top' : py === 100 ? 'bottom' : 'center';
+      }
+      saveState();
+      renderStage();
+      syncInspector();
     }));
 
     // 균등 크기 복원
@@ -2112,7 +2303,11 @@
       const pg = state.pages[state.activePageIdx];
       if (!pg || pg.type !== 'inner') return;
       const cap = ensurePageCaption(pg);
-      cap.pos = b.dataset.capPos;
+      const nextPos = b.dataset.capPos;
+      if (nextPos === 'overlay' && cap.pos !== 'overlay' && cap.color === 'auto') {
+        cap.color = 'white'; // 사진 위 최초 전환 시 가독성 좋은 화이트 기본 적용
+      }
+      cap.pos = nextPos;
       saveState();
       syncInspector();
       renderStage();
@@ -2126,6 +2321,41 @@
       syncInspector();
       renderStage();
     }));
+    document.getElementById('rangeCapX').addEventListener('input', (e) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.x = Number(e.target.value);
+      document.getElementById('valCapX').textContent = `${cap.x}%`;
+      saveState();
+      renderStage();
+    });
+    document.getElementById('rangeCapY').addEventListener('input', (e) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.y = Number(e.target.value);
+      document.getElementById('valCapY').textContent = `${cap.y}%`;
+      saveState();
+      renderStage();
+    });
+    document.querySelectorAll('[data-cap-color]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.color = b.dataset.capColor;
+      saveState();
+      syncInspector();
+      renderStage();
+    }));
+    document.getElementById('chkCapBgPill').addEventListener('change', (e) => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.bgPill = e.target.checked;
+      saveState();
+      renderStage();
+    });
     document.getElementById('btnClearPageText').addEventListener('click', () => {
       const pg = state.pages[state.activePageIdx];
       if (!pg || pg.type !== 'inner') return;

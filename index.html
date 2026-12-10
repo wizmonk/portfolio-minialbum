@@ -134,12 +134,22 @@
             </div>
           </div>
 
-          <div id="alignRow" class="group-title-row" style="display:none;">
-            <label class="group-title">단독 사진 정렬 (소형 포커스 시)</label>
-            <div class="mini-seg">
-              <button type="button" class="mini-seg-btn" data-align="left">좌</button>
-              <button type="button" class="mini-seg-btn active" data-align="center">중앙</button>
-              <button type="button" class="mini-seg-btn" data-align="right">우</button>
+          <div id="alignRow" class="align-stack" style="display:none;">
+            <div class="group-title-row">
+              <label class="group-title">단독 사진 가로 정렬</label>
+              <div class="mini-seg">
+                <button type="button" class="mini-seg-btn" data-align="left">좌</button>
+                <button type="button" class="mini-seg-btn active" data-align="center">중앙</button>
+                <button type="button" class="mini-seg-btn" data-align="right">우</button>
+              </div>
+            </div>
+            <div class="group-title-row">
+              <label class="group-title">단독 사진 세로 정렬</label>
+              <div class="mini-seg">
+                <button type="button" class="mini-seg-btn" data-valign="top">상</button>
+                <button type="button" class="mini-seg-btn active" data-valign="center">중앙</button>
+                <button type="button" class="mini-seg-btn" data-valign="bottom">하</button>
+              </div>
             </div>
           </div>
         </div>
@@ -171,12 +181,34 @@
             <div class="mini-seg">
               <button type="button" class="mini-seg-btn" data-cap-pos="top">상단</button>
               <button type="button" class="mini-seg-btn active" data-cap-pos="bottom">하단</button>
+              <button type="button" class="mini-seg-btn" data-cap-pos="overlay">사진 위</button>
             </div>
             <div class="mini-seg">
               <button type="button" class="mini-seg-btn" data-cap-align="left">좌</button>
               <button type="button" class="mini-seg-btn active" data-cap-align="center">중앙</button>
               <button type="button" class="mini-seg-btn" data-cap-align="right">우</button>
             </div>
+          </div>
+          <div id="capOverlayControls" class="overlay-controls" style="display:none;">
+            <p class="helper-text">사진 위 텍스트를 카드에서 직접 드래그하거나 슬라이더로 자유롭게 이동하세요.</p>
+            <div class="slider-field">
+              <div class="slider-head"><span>텍스트 가로 위치 (X)</span><strong id="valCapX">50%</strong></div>
+              <input type="range" id="rangeCapX" min="8" max="92" step="1" value="50" />
+            </div>
+            <div class="slider-field">
+              <div class="slider-head"><span>텍스트 세로 위치 (Y)</span><strong id="valCapY">80%</strong></div>
+              <input type="range" id="rangeCapY" min="6" max="94" step="1" value="80" />
+            </div>
+            <div class="group-title-row">
+              <label class="group-title">글자 색상</label>
+              <div class="mini-seg">
+                <button type="button" class="mini-seg-btn active" data-cap-color="auto">자동</button>
+                <button type="button" class="mini-seg-btn" data-cap-color="white">화이트</button>
+                <button type="button" class="mini-seg-btn" data-cap-color="dark">블랙</button>
+                <button type="button" class="mini-seg-btn" data-cap-color="gold">골드</button>
+              </div>
+            </div>
+            <label class="check-item"><input type="checkbox" id="chkCapBgPill" /> 반투명 배경 박스 표시 (사진 위 가독성 강조)</label>
           </div>
         </div>
 
@@ -225,6 +257,26 @@
           <div class="group-title-row">
             <label class="group-title">선택 사진 미세조정</label>
             <button id="btnResetSlot" class="btn-link" type="button">슬롯 초기화</button>
+          </div>
+
+          <!-- 프레임 내 상하·좌우 원클릭 얼라인 -->
+          <div class="align-stack">
+            <div class="group-title-row">
+              <label class="group-title">프레임 내 좌우 정렬</label>
+              <div class="mini-seg">
+                <button type="button" class="mini-seg-btn" data-slot-align-x="0">좌</button>
+                <button type="button" class="mini-seg-btn active" data-slot-align-x="50">중앙</button>
+                <button type="button" class="mini-seg-btn" data-slot-align-x="100">우</button>
+              </div>
+            </div>
+            <div class="group-title-row">
+              <label class="group-title">프레임 내 상하 정렬</label>
+              <div class="mini-seg">
+                <button type="button" class="mini-seg-btn" data-slot-align-y="0">상</button>
+                <button type="button" class="mini-seg-btn active" data-slot-align-y="50">중앙</button>
+                <button type="button" class="mini-seg-btn" data-slot-align-y="100">하</button>
+              </div>
+            </div>
           </div>
 
           <div class="slider-field">

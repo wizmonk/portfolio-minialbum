@@ -321,6 +321,14 @@ body {
 .btn-row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
+.align-stack, .overlay-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
 .weight-sliders { display: flex; flex-direction: column; gap: 10px; }
 .weight-card {
   background: #16181e; border: 1px solid var(--ui-border); border-radius: 8px; padding: 9px 10px;
@@ -557,6 +565,55 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
 .page-caption-block.align-right { justify-content: flex-end; text-align: right; }
 .page-caption-inner { width: 100%; }
 
+/* 사진 위 자유 이동 오버레이 텍스트 */
+.page-caption-block.is-overlay {
+  z-index: 6;
+  max-width: 86%;
+  width: auto;
+  height: auto;
+  padding: 1.2cqw 2.4cqw;
+  border-radius: 1.1cqw;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.page-caption-block.is-overlay .page-caption-inner { width: auto; }
+.album-page.is-active-page .page-caption-block.is-overlay:hover,
+.album-page.is-active-page .page-caption-block.is-overlay.is-dragging {
+  outline: 1.5px dashed rgba(229, 196, 140, 0.9);
+  outline-offset: 2px;
+}
+.page-caption-block.cap-color-white {
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.58);
+}
+.page-caption-block.cap-color-dark {
+  color: #141416;
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.55);
+}
+.page-caption-block.cap-color-gold {
+  color: #f0d39a;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+.page-caption-block.is-overlay.has-pill {
+  background: rgba(14, 16, 21, 0.62);
+  backdrop-filter: blur(4px);
+}
+.page-caption-block.is-overlay.has-pill.cap-color-dark {
+  background: rgba(255, 255, 255, 0.80);
+  text-shadow: none;
+}
+.album-page.theme-white .page-caption-block.is-overlay.has-pill.cap-color-auto,
+.album-page.theme-ivory .page-caption-block.is-overlay.has-pill.cap-color-auto {
+  background: rgba(255, 255, 255, 0.80);
+}
+.album-page.theme-black .page-caption-block.is-overlay.has-pill.cap-color-auto {
+  background: rgba(14, 16, 21, 0.68);
+}
+
 /* 페이지 번호 */
 .page-number-foot {
   position: absolute; bottom: 2.4%; left: 0; right: 0; z-index: 4;
@@ -618,4 +675,5 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   }
   .print-only .album-page:last-child { page-break-after: auto; break-after: auto; }
   .slot-pill, .album-slot::after { display: none !important; }
+  .page-caption-block.is-overlay { outline: none !important; }
 }
