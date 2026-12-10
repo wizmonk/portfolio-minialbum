@@ -332,134 +332,278 @@
     }
 
     // ---------- 3장 레이아웃 (크기 비중에 따라 4가지 구조로 실시간 자동 변형!) ----------
+    if (n === 3) {
+      const maxW = Math.max(...weights);
+      const minW = Math.min(...weights);
+      const diff = maxW - minW;
+      const domIdx = weights.indexOf(maxW);
+      const landCount = orients.filter((o) => o === 'L').length;
+      const portCount = orients.filter((o) => o === 'P').length;
+      const axisPref = page.axis || 'auto';
+
+      // 케이스 1: 균등 크기 (차이 < 15) -> 세로 많으면 3열 트립틱, 가로 많으면 3단 스트립, 혼합이면 상단1+하단2
+      if (diff < 15) {
+        if (axisPref === 'col' || (axisPref === 'auto' && landCount >= 2)) {
+          const bh = (ih - gap * 2) / 3;
+          return {
+            rects: [
+              { x: x0, y: y0, w: iw, h: bh },
+              { x: x0, y: y0 + bh + gap, w: iw, h: bh },
+              { x: x0, y: y0 + (bh + gap) * 2, w: iw, h: bh },
+            ],
+            label: '3단 필름 스트립 (가로 최적화)',
+          };
+        }
+        if (axisPref === 'row' || (axisPref === 'auto' && portCount === 3)) {
+          const bw = (iw - gap * 2) / 3;
+          const th = Math.min(ih, bw * 1.65);
+          const ty = y0 + (ih - th) / 2;
+          return {
+            rects: [
+              { x: x0, y: ty, w: bw, h: th },
+              { x: x0 + bw + gap, y: ty, w: bw, h: th },
+              { x: x0 + (bw + gap) * 2, y: ty, w: bw, h: th },
+            ],
+            label: '3열 균등 트립틱 (세로 최적화)',
+          };
+        }
+        // 가로·세로 혼합 균등: 상단 1 + 하단 2
+        const topH = (ih - gap) * 0.48;
+        const botH = ih - gap - topH;
+        const halfW = (iw - gap) / 2;
+        return {
+          rects: [
+            { x: x0, y: y0, w: iw, h: topH },
+            { x: x0, y: y0 + topH + gap, w: halfW, h: botH },
+            { x: x0 + halfW + gap, y: y0 + topH + gap, w: halfW, h: botH },
+          ],
+          label: '균형 1+2 혼합 그리드',
+        };
+      }
+
+      // 크기 비중에 따른 히어로 비율 계산 (0.48 ~ 0.68)
+      const otherAvg = (weights.reduce((a, b) => a + b, 0) - maxW) / 2;
+      const heroRatio = clamp(maxW / (maxW + otherAvg * 1.15), 0.48, 0.68);
+      const domOrient = orients[domIdx];
+      const useTopBottom = axisPref === 'col' || (axisPref === 'auto' && domOrient === 'L');
+
+      // 케이스 2: 1번 사진 강조 -> 상단 대형 1 + 하단 2 (가로) OR 좌측 대형 1 + 우측 상하 2 (세로)
+      if (domIdx === 0) {
+        if (useTopBottom) {
+          const hTop = (ih - gap) * heroRatio;
+          const hBot = ih - gap - hTop;
+          const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+          const wB1 = (iw - gap) * subSplit;
+          return {
+            rects: [
+              { x: x0, y: y0, w: iw, h: hTop },
+              { x: x0, y: y0 + hTop + gap, w: wB1, h: hBot },
+              { x: x0 + wB1 + gap, y: y0 + hTop + gap, w: iw - gap - wB1, h: hBot },
+            ],
+            label: `자동 변형 · 상단 히어로 1 + 하단 2 (${Math.round(heroRatio * 100)}%)`,
+          };
+        } else {
+          const wLeft = (iw - gap) * heroRatio;
+          const wRight = iw - gap - wLeft;
+          const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+          const hR1 = (ih - gap) * subSplit;
+          return {
+            rects: [
+              { x: x0, y: y0, w: wLeft, h: ih },
+              { x: x0 + wLeft + gap, y: y0, w: wRight, h: hR1 },
+              { x: x0 + wLeft + gap, y: y0 + hR1 + gap, w: wRight, h: ih - gap - hR1 },
+            ],
+            label: `자동 변형 · 좌측 히어로 1 + 우측 2 (${Math.round(heroRatio * 100)}%)`,
+          };
+        }
+      }
+
+      // 케이스 3: 3번 사진 강조 -> 상단 2 + 하단 대형 1 (가로) OR 좌측 상하 2 + 우측 대형 1 (세로)
+      if (domIdx === 2) {
+        if (useTopBottom) {
+          const hBot = (ih - gap) * heroRatio;
+          const hTop = ih - gap - hBot;
+          const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+          const wT1 = (iw - gap) * subSplit;
+          return {
+            rects: [
+              { x: x0, y: y0, w: wT1, h: hTop },
+              { x: x0 + wT1 + gap, y: y0, w: iw - gap - wT1, h: hTop },
+              { x: x0, y: y0 + hTop + gap, w: iw, h: hBot },
+            ],
+            label: `자동 변형 · 상단 2 + 하단 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+          };
+        } else {
+          const wRight = (iw - gap) * heroRatio;
+          const wLeft = iw - gap - wRight;
+          const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+          const hL1 = (ih - gap) * subSplit;
+          return {
+            rects: [
+              { x: x0, y: y0, w: wLeft, h: hL1 },
+              { x: x0, y: y0 + hL1 + gap, w: wLeft, h: ih - gap - hL1 },
+              { x: x0 + wLeft + gap, y: y0, w: wRight, h: ih },
+            ],
+            label: `자동 변형 · 좌측 2 + 우측 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+          };
+        }
+      }
+
+      // 케이스 4: 2번 사진(중앙) 강조 -> 중앙 스태거드 에디토리얼
+      const midH = (ih - gap * 2) * clamp(heroRatio, 0.44, 0.56);
+      const sideH = (ih - gap * 2 - midH) / 2;
+      const flankW = iw * 0.64;
+      return {
+        rects: [
+          { x: x0, y: y0, w: flankW, h: sideH },
+          { x: x0, y: y0 + sideH + gap, w: iw, h: midH },
+          { x: x0 + (iw - flankW), y: y0 + sideH + gap + midH + gap, w: flankW, h: sideH },
+        ],
+        label: `자동 변형 · 중앙 포커스 스태거드 (${Math.round(heroRatio * 100)}%)`,
+      };
+    }
+
+    // ---------- 4장 레이아웃 (크기 비중에 따라 5가지 구조로 실시간 자동 변형!) ----------
     const maxW = Math.max(...weights);
     const minW = Math.min(...weights);
     const diff = maxW - minW;
     const domIdx = weights.indexOf(maxW);
     const landCount = orients.filter((o) => o === 'L').length;
-    const portCount = orients.filter((o) => o === 'P').length;
     const axisPref = page.axis || 'auto';
 
-    // 케이스 1: 균등 크기 (차이 < 15) -> 세로 많으면 3열 트립틱, 가로 많으면 3단 스트립, 혼합이면 상단1+하단2
+    // 헬퍼: 3개 서브 슬롯을 가중치 비율로 1축 분배
+    function splitThree(total, g, wA, wB, wC) {
+      const usable = total - g * 2;
+      const sum = wA + wB + wC;
+      const s0 = clamp(wA / sum, 0.22, 0.52);
+      const s1 = clamp(wB / sum, 0.22, 0.52);
+      const s2 = Math.max(0.2, 1 - s0 - s1);
+      const norm = s0 + s1 + s2;
+      const v0 = usable * (s0 / norm);
+      const v1 = usable * (s1 / norm);
+      const v2 = usable - v0 - v1;
+      return [v0, v1, v2];
+    }
+
+    // 케이스 A: 균등 크기 (차이 < 15) -> 가로 3장 이상/상하 축이면 4단 시네마 스트립, 기본 2×2 콘택트 그리드
     if (diff < 15) {
-      if (axisPref === 'col' || (axisPref === 'auto' && landCount >= 2)) {
-        const bh = (ih - gap * 2) / 3;
+      if (axisPref === 'col' || (axisPref === 'auto' && landCount >= 3)) {
+        const bh = (ih - gap * 3) / 4;
         return {
-          rects: [
-            { x: x0, y: y0, w: iw, h: bh },
-            { x: x0, y: y0 + bh + gap, w: iw, h: bh },
-            { x: x0, y: y0 + (bh + gap) * 2, w: iw, h: bh },
-          ],
-          label: '3단 필름 스트립 (가로 최적화)',
+          rects: [0, 1, 2, 3].map((k) => ({ x: x0, y: y0 + (bh + gap) * k, w: iw, h: bh })),
+          label: '4단 시네마 필름 스트립 (가로 최적화)',
         };
       }
-      if (axisPref === 'row' || (axisPref === 'auto' && portCount === 3)) {
-        const bw = (iw - gap * 2) / 3;
-        const th = Math.min(ih, bw * 1.65);
-        const ty = y0 + (ih - th) / 2;
+      if (axisPref === 'row') {
+        const colW = (iw - gap) / 2;
+        const rowH = (ih - gap) / 2;
         return {
           rects: [
-            { x: x0, y: ty, w: bw, h: th },
-            { x: x0 + bw + gap, y: ty, w: bw, h: th },
-            { x: x0 + (bw + gap) * 2, y: ty, w: bw, h: th },
+            { x: x0, y: y0, w: colW, h: rowH },
+            { x: x0, y: y0 + rowH + gap, w: colW, h: rowH },
+            { x: x0 + colW + gap, y: y0, w: colW, h: rowH },
+            { x: x0 + colW + gap, y: y0 + rowH + gap, w: colW, h: rowH },
           ],
-          label: '3열 균등 트립틱 (세로 최적화)',
+          label: '좌·우 2열 × 2단 콘택트 그리드 (4장)',
         };
       }
-      // 가로·세로 혼합 균등: 상단 1 + 하단 2
-      const topH = (ih - gap) * 0.48;
-      const botH = ih - gap - topH;
       const halfW = (iw - gap) / 2;
+      const halfH = (ih - gap) / 2;
       return {
         rects: [
-          { x: x0, y: y0, w: iw, h: topH },
-          { x: x0, y: y0 + topH + gap, w: halfW, h: botH },
-          { x: x0 + halfW + gap, y: y0 + topH + gap, w: halfW, h: botH },
+          { x: x0, y: y0, w: halfW, h: halfH },
+          { x: x0 + halfW + gap, y: y0, w: halfW, h: halfH },
+          { x: x0, y: y0 + halfH + gap, w: halfW, h: halfH },
+          { x: x0 + halfW + gap, y: y0 + halfH + gap, w: halfW, h: halfH },
         ],
-        label: '균형 1+2 혼합 그리드',
+        label: '균형 2×2 콘택트 시트 (4장)',
       };
     }
 
-    // 크기 비중에 따른 히어로 비율 계산 (0.48 ~ 0.68)
-    const otherAvg = (weights.reduce((a, b) => a + b, 0) - maxW) / 2;
-    const heroRatio = clamp(maxW / (maxW + otherAvg * 1.15), 0.48, 0.68);
-    const subRatio = 1 - heroRatio;
-    const domOrient = orients[domIdx];
-    const useTopBottom = axisPref === 'col' || (axisPref === 'auto' && domOrient === 'L');
+    // 크기 비중에 따른 4장 히어로 비율 계산 (0.46 ~ 0.64)
+    const otherAvg4 = (weights.reduce((a, b) => a + b, 0) - maxW) / 3;
+    const heroRatio4 = clamp(maxW / (maxW + otherAvg4 * 1.3), 0.46, 0.64);
+    const domOrient4 = orients[domIdx];
+    const useTopBottom4 = axisPref === 'col' || (axisPref === 'auto' && domOrient4 === 'L');
 
-    // 케이스 2: 1번 사진 강조 -> 상단 대형 1 + 하단 2 (가로) OR 좌측 대형 1 + 우측 상하 2 (세로)
+    // 케이스 B: 1번 사진 강조 -> 상단 대형 1 + 하단 3열 (가로) OR 좌측 대형 1 + 우측 3단 (세로)
     if (domIdx === 0) {
-      if (useTopBottom) {
-        const hTop = (ih - gap) * heroRatio;
+      if (useTopBottom4) {
+        const hTop = (ih - gap) * heroRatio4;
         const hBot = ih - gap - hTop;
-        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
-        const wB1 = (iw - gap) * subSplit;
+        const [w1, w2, w3] = splitThree(iw, gap, weights[1], weights[2], weights[3]);
         return {
           rects: [
             { x: x0, y: y0, w: iw, h: hTop },
-            { x: x0, y: y0 + hTop + gap, w: wB1, h: hBot },
-            { x: x0 + wB1 + gap, y: y0 + hTop + gap, w: iw - gap - wB1, h: hBot },
+            { x: x0, y: y0 + hTop + gap, w: w1, h: hBot },
+            { x: x0 + w1 + gap, y: y0 + hTop + gap, w: w2, h: hBot },
+            { x: x0 + w1 + w2 + gap * 2, y: y0 + hTop + gap, w: w3, h: hBot },
           ],
-          label: `자동 변형 · 상단 히어로 1 + 하단 2 (${Math.round(heroRatio * 100)}%)`,
+          label: `자동 변형 · 상단 히어로 1 + 하단 3열 (${Math.round(heroRatio4 * 100)}%)`,
         };
       } else {
-        const wLeft = (iw - gap) * heroRatio;
+        const wLeft = (iw - gap) * clamp(heroRatio4, 0.50, 0.64);
         const wRight = iw - gap - wLeft;
-        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
-        const hR1 = (ih - gap) * subSplit;
+        const [h1, h2, h3] = splitThree(ih, gap, weights[1], weights[2], weights[3]);
         return {
           rects: [
             { x: x0, y: y0, w: wLeft, h: ih },
-            { x: x0 + wLeft + gap, y: y0, w: wRight, h: hR1 },
-            { x: x0 + wLeft + gap, y: y0 + hR1 + gap, w: wRight, h: ih - gap - hR1 },
+            { x: x0 + wLeft + gap, y: y0, w: wRight, h: h1 },
+            { x: x0 + wLeft + gap, y: y0 + h1 + gap, w: wRight, h: h2 },
+            { x: x0 + wLeft + gap, y: y0 + h1 + h2 + gap * 2, w: wRight, h: h3 },
           ],
-          label: `자동 변형 · 좌측 히어로 1 + 우측 2 (${Math.round(heroRatio * 100)}%)`,
+          label: `자동 변형 · 좌측 히어로 1 + 우측 3단 (${Math.round(heroRatio4 * 100)}%)`,
         };
       }
     }
 
-    // 케이스 3: 3번 사진 강조 -> 상단 2 + 하단 대형 1 (가로) OR 좌측 상하 2 + 우측 대형 1 (세로)
-    if (domIdx === 2) {
-      if (useTopBottom) {
-        const hBot = (ih - gap) * heroRatio;
+    // 케이스 C: 4번 사진 강조 -> 상단 3열 + 하단 대형 4 (가로) OR 좌측 3단 + 우측 대형 4 (세로)
+    if (domIdx === 3) {
+      if (useTopBottom4) {
+        const hBot = (ih - gap) * heroRatio4;
         const hTop = ih - gap - hBot;
-        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
-        const wT1 = (iw - gap) * subSplit;
+        const [w0, w1, w2] = splitThree(iw, gap, weights[0], weights[1], weights[2]);
         return {
           rects: [
-            { x: x0, y: y0, w: wT1, h: hTop },
-            { x: x0 + wT1 + gap, y: y0, w: iw - gap - wT1, h: hTop },
+            { x: x0, y: y0, w: w0, h: hTop },
+            { x: x0 + w0 + gap, y: y0, w: w1, h: hTop },
+            { x: x0 + w0 + w1 + gap * 2, y: y0, w: w2, h: hTop },
             { x: x0, y: y0 + hTop + gap, w: iw, h: hBot },
           ],
-          label: `자동 변형 · 상단 2 + 하단 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+          label: `자동 변형 · 상단 3열 + 하단 히어로 4 (${Math.round(heroRatio4 * 100)}%)`,
         };
       } else {
-        const wRight = (iw - gap) * heroRatio;
+        const wRight = (iw - gap) * clamp(heroRatio4, 0.50, 0.64);
         const wLeft = iw - gap - wRight;
-        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
-        const hL1 = (ih - gap) * subSplit;
+        const [h0, h1, h2] = splitThree(ih, gap, weights[0], weights[1], weights[2]);
         return {
           rects: [
-            { x: x0, y: y0, w: wLeft, h: hL1 },
-            { x: x0, y: y0 + hL1 + gap, w: wLeft, h: ih - gap - hL1 },
+            { x: x0, y: y0, w: wLeft, h: h0 },
+            { x: x0, y: y0 + h0 + gap, w: wLeft, h: h1 },
+            { x: x0, y: y0 + h0 + h1 + gap * 2, w: wLeft, h: h2 },
             { x: x0 + wLeft + gap, y: y0, w: wRight, h: ih },
           ],
-          label: `자동 변형 · 좌측 2 + 우측 히어로 3 (${Math.round(heroRatio * 100)}%)`,
+          label: `자동 변형 · 좌측 3단 + 우측 히어로 4 (${Math.round(heroRatio4 * 100)}%)`,
         };
       }
     }
 
-    // 케이스 4: 2번 사진(중앙) 강조 -> 중앙 스태거드 에디토리얼
-    const midH = (ih - gap * 2) * clamp(heroRatio, 0.44, 0.56);
-    const sideH = (ih - gap * 2 - midH) / 2;
-    const flankW = iw * 0.64;
+    // 케이스 D: 2번 또는 3번 사진 강조 -> 비대칭 가변 2×2 매거진 매트릭스 (행·열 비율 실시간 연동)
+    const rowTopRatio = clamp((weights[0] + weights[1]) / (weights[0] + weights[1] + weights[2] + weights[3]), 0.34, 0.66);
+    const hTop = (ih - gap) * rowTopRatio;
+    const hBot = ih - gap - hTop;
+    const topSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.30, 0.70);
+    const botSplit = clamp(weights[2] / (weights[2] + weights[3]), 0.30, 0.70);
+    const wT0 = (iw - gap) * topSplit;
+    const wB0 = (iw - gap) * botSplit;
     return {
       rects: [
-        { x: x0, y: y0, w: flankW, h: sideH },
-        { x: x0, y: y0 + sideH + gap, w: iw, h: midH },
-        { x: x0 + (iw - flankW), y: y0 + sideH + gap + midH + gap, w: flankW, h: sideH },
+        { x: x0, y: y0, w: wT0, h: hTop },
+        { x: x0 + wT0 + gap, y: y0, w: iw - gap - wT0, h: hTop },
+        { x: x0, y: y0 + hTop + gap, w: wB0, h: hBot },
+        { x: x0 + wB0 + gap, y: y0 + hTop + gap, w: iw - gap - wB0, h: hBot },
       ],
-      label: `자동 변형 · 중앙 포커스 스태거드 (${Math.round(heroRatio * 100)}%)`,
+      label: `자동 변형 · 비대칭 2×2 매트릭스 (사진 ${domIdx + 1} 강조)`,
     };
   }
 
@@ -999,8 +1143,8 @@
     const rest = pool.slice(1);
     let idx = 0;
     let patternStep = 0;
-    // 리듬감 있는 화보 흐름: 2장 -> 3장 -> 1장 -> 2장 -> 1장 ...
-    const pattern = [2, 3, 1, 2, 1, 2, 3];
+    // 리듬감 있는 화보 흐름: 11장 이상이면 4장 페이지도 자동 포함, 그 외 2->3->1->2...
+    const pattern = rest.length >= 11 ? [2, 4, 1, 3, 2, 4] : [2, 3, 1, 2, 1, 2, 3];
 
     while (idx < rest.length) {
       const remain = rest.length - idx;
@@ -1133,6 +1277,7 @@
       } else {
         const cnt = pg.slots.length;
         mini.style.gridTemplateColumns = cnt === 1 ? '1fr' : '1fr 1fr';
+        mini.style.gridTemplateRows = cnt >= 3 ? '1fr 1fr' : '1fr';
         pg.slots.forEach((s) => {
           const im = document.createElement('img');
           im.src = s.src;
@@ -1293,6 +1438,7 @@
     // 탭 2: 사진·미세조정
     const slotBtns = document.getElementById('slotSelectBtns');
     slotBtns.innerHTML = '';
+    slotBtns.className = !isBack && pg.slots.length === 4 ? 'seg-2' : 'seg-3';
     if (!isBack) {
       pg.slots.forEach((s, idx) => {
         const b = document.createElement('button');

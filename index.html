@@ -26,7 +26,7 @@
         + 사진 불러오기 (다중)
         <input type="file" id="inputTopUpload" accept="image/*" multiple hidden />
       </label>
-      <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="올린 사진들의 가로·세로 비율을 분석해 표지 + 내지 1~3장 페이지로 자동 배치합니다">
+      <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="올린 사진들의 가로·세로 비율을 분석해 표지 + 내지 1~4장 페이지로 자동 배치합니다">
         자동 페이지 구성
       </button>
       <div class="pdf-export-group">
@@ -115,13 +115,14 @@
         <!-- 내지 페이지일 때 표시 -->
         <div id="innerLayoutBox" class="control-group">
           <div class="group-title-row">
-            <label class="group-title">현재 페이지 사진 장수 (1~3장)</label>
+            <label class="group-title">현재 페이지 사진 장수 (1~4장)</label>
             <span id="pageOrientSummary" class="orient-pill">세로 2</span>
           </div>
-          <div class="seg-3">
+          <div class="seg-4">
             <button type="button" class="seg-btn" data-count="1">1장</button>
             <button type="button" class="seg-btn active" data-count="2">2장</button>
             <button type="button" class="seg-btn" data-count="3">3장</button>
+            <button type="button" class="seg-btn" data-count="4">4장</button>
           </div>
 
           <div class="group-title-row" style="margin-top:4px;">
