@@ -587,6 +587,97 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
 .cover-credits span { color: var(--pg-muted); margin-right: 0.7cqw; font-size: 1.75cqw; letter-spacing: 0.14em; }
 .cover-credits strong { font-weight: 700; }
 
+/* ===== 패션화보 표지 4. 패션 매거진형 ===== */
+.cover-scrim-mag {
+  background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.05) 30%, rgba(0,0,0,0.02) 55%, rgba(0,0,0,0.72) 100%);
+}
+.cover-mag-masthead {
+  position: absolute; top: 4.2%; left: 6%; right: 6%; z-index: 4;
+  pointer-events: none; color: #ffffff; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 1.1cqw;
+  text-shadow: 0 2px 14px rgba(0,0,0,0.45);
+}
+.cover-mag-meta {
+  width: 100%; display: flex; justify-content: space-between;
+  font-family: var(--font-kr-pretendard); font-size: 2cqw; font-weight: 600;
+  letter-spacing: 0.28em; text-transform: uppercase; color: rgba(255,255,255,0.92);
+}
+.cover-mag-title {
+  font-family: 'MaruBuri', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-weight: 700;
+  font-size: calc(11.5cqw * var(--title-scale, 1));
+  letter-spacing: calc(0.04em * var(--track-scale, 1));
+  line-height: 1.02; text-transform: uppercase; word-break: break-word;
+}
+.cover-mag-rule { width: 100%; height: 1px; background: rgba(255,255,255,0.75); }
+.cover-mag-sub {
+  font-family: var(--font-kr-pretendard); font-size: 2.3cqw; font-weight: 500;
+  letter-spacing: 0.34em; text-transform: uppercase; color: rgba(255,255,255,0.92);
+}
+.cover-mag-bottom {
+  position: absolute; left: 6%; right: 6%; bottom: 4.2%; z-index: 4;
+  pointer-events: none; color: #ffffff;
+  display: flex; flex-direction: column; gap: 2.2cqw;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.55);
+}
+.cover-mag-lines { display: flex; flex-direction: column; gap: 1.5cqw; align-items: flex-start; }
+.cover-mag-line {
+  font-family: var(--font-kr-pretendard); font-weight: 800;
+  font-size: 4.1cqw; line-height: 1.12; letter-spacing: 0.01em;
+  text-transform: uppercase; word-break: keep-all;
+}
+.cover-mag-line:first-child {
+  font-family: 'MaruBuri', 'Palatino Linotype', Georgia, serif;
+  font-size: 5.6cqw; font-weight: 700;
+}
+.cover-mag-credits {
+  display: flex; flex-wrap: wrap; gap: 1cqw 3.4cqw;
+  border-top: 1px solid rgba(255,255,255,0.45); padding-top: 1.6cqw;
+  font-family: var(--font-kr-pretendard); font-size: 1.95cqw; letter-spacing: 0.1em;
+}
+.cover-mag-credits em { font-style: normal; color: rgba(255,255,255,0.72); margin-right: 0.7cqw; font-size: 1.7cqw; letter-spacing: 0.18em; }
+
+/* ===== 패션화보 표지 5. 에디토리얼 미니멀형 ===== */
+.cover-ed-wrap {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  color: var(--pg-fg);
+}
+.cover-ed-meta {
+  position: absolute; top: 5%; left: 7%;
+  display: flex; gap: 3cqw;
+  font-family: var(--font-kr-pretendard); font-size: 2cqw; font-weight: 600;
+  letter-spacing: 0.3em; text-transform: uppercase; color: var(--pg-muted);
+}
+.cover-ed-title {
+  position: absolute; left: 6.5%; bottom: 15%; max-width: 88%;
+  font-family: 'MaruBuri', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-weight: 700;
+  font-size: calc(12.5cqw * var(--title-scale, 1));
+  letter-spacing: calc(0.01em * var(--track-scale, 1));
+  line-height: 1.04; text-transform: uppercase; word-break: break-word;
+  mix-blend-mode: difference; color: #ffffff;
+}
+.cover-ed-sub {
+  position: absolute; left: 7%; bottom: 10.5%; max-width: 80%;
+  font-family: var(--font-kr-pretendard); font-size: 2.4cqw; font-weight: 500;
+  letter-spacing: 0.26em; text-transform: uppercase; color: var(--pg-muted);
+}
+.cover-ed-credits {
+  position: absolute; left: 7%; bottom: 4.2%;
+  display: flex; flex-wrap: wrap; gap: 1.2cqw 3.4cqw;
+  border-top: 1px solid var(--pg-line); padding-top: 1.6cqw; max-width: 86%;
+  font-family: var(--font-kr-pretendard); font-size: 2cqw; letter-spacing: 0.08em;
+}
+.cover-ed-credits span { color: var(--pg-muted); margin-right: 0.7cqw; font-size: 1.75cqw; letter-spacing: 0.14em; }
+.cover-ed-credits strong { font-weight: 700; }
+.cover-ed-vertical {
+  position: absolute; right: 2.6%; top: 50%; z-index: 4; pointer-events: none;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  font-family: var(--font-kr-pretendard); font-size: 2.1cqw; font-weight: 700;
+  letter-spacing: 0.42em; text-transform: uppercase; color: var(--pg-muted);
+}
+
 /* 페이지별 자유 텍스트(캡션) */
 .page-caption-block {
   position: absolute;

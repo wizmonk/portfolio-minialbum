@@ -35,6 +35,9 @@
       <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="올린 사진들의 가로·세로 비율을 분석해 표지 + 내지 1~4장 페이지로 자동 배치합니다">
         자동 페이지 구성
       </button>
+      <label class="check-item" title="자동 배치 시 새로 추가된(아직 배치되지 않은) 사진만 무작위 순서로 섞어 배치합니다. 기존 배치된 사진은 그대로 둡니다.">
+        <input type="checkbox" id="chkRandomPlace" /> 랜덤 배치
+      </label>
       <div class="pdf-export-group">
         <select id="selectPdfDpi" class="mini-select" title="PDF 출력 해상도">
           <option value="150">PDF 공유용 (150 DPI)</option>
@@ -114,8 +117,10 @@
             <button type="button" class="seg-btn active" data-cover-style="gallery">1. 갤러리 프레임형 (가로·세로 최적)</button>
             <button type="button" class="seg-btn" data-cover-style="bleed">2. 풀블리드 매거진형 (전면 화보)</button>
             <button type="button" class="seg-btn" data-cover-style="split">3. 타이포 스플릿형 (상단 타이틀 강조)</button>
+            <button type="button" class="seg-btn" data-cover-style="magazine">4. 패션 매거진형 (마스트헤드+커버라인)</button>
+            <button type="button" class="seg-btn" data-cover-style="editorial-min">5. 에디토리얼 미니멀형 (여백+큰 타이포)</button>
           </div>
-          <p class="helper-text">표지 문구(컨셉·모델·촬영자·촬영지)는 [표지·테마·스펙] 탭에서 입력하거나 비워 생략할 수 있습니다.</p>
+          <p class="helper-text">표지 문구(컨셉·모델·촬영자·촬영지·커버라인)는 [표지·테마·스펙] 탭에서 입력하거나 비워 생략할 수 있습니다. 패션 매거진형은 커버라인을 하단에 잡지처럼 배치합니다.</p>
         </div>
 
         <!-- 내지 페이지일 때 표시 -->
@@ -372,6 +377,10 @@
           <div class="field">
             <label for="inCoverSub">컨셉 설명 / 부제 (생략가능)</label>
             <input type="text" id="inCoverSub" placeholder="예: 2026 Winter Personal Portfolio" />
+          </div>
+          <div class="field">
+            <label for="inCoverLines">커버라인 (패션 매거진형 하단 문구 · 줄마다 한 항목, 생략가능)</label>
+            <textarea id="inCoverLines" rows="3" placeholder="예: THE NEW SILHOUETTE&#10;BEAUTY EDIT — FW26&#10;모델 인터뷰 · 촬영 비하인드"></textarea>
           </div>
           <div class="field-row">
             <div class="field">

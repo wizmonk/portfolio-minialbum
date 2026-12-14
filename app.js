@@ -19,6 +19,12 @@
   };
   const DEFAULT_CAPTION_FONT = 'pretendard';
 
+  // 표지 디자인 스타일 5종 (기존 3종 + 패션화보 2종)
+  const COVER_STYLES = ['gallery', 'bleed', 'split', 'magazine', 'editorial-min'];
+  const COVER_SERIF_FONT = '"MaruBuri", "Palatino Linotype", "Book Antiqua", Georgia, serif';
+  const COVER_SANS_FONT = '"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif';
+  const isFullBleedCover = (page) => page && (page.coverStyle === 'bleed' || page.coverStyle === 'magazine');
+
   // ==================== 무료 예시 사진 10장 (세로 6 + 가로 4 혼합) ====================
   const SAMPLE_POOL = [
     { id: 's01', src: 'samples/p01.jpg', file: 'p01.jpg', tag: '뷰티 메인', w: 800, h: 1200, isSample: true },
@@ -74,7 +80,7 @@
       {
         id: 'cover',
         type: 'cover',
-        coverStyle: 'gallery', // 'gallery' | 'bleed' | 'split'
+        coverStyle: 'gallery', // COVER_STYLES 중 하나
         slots: [makeSlotFromPhoto(p(0), 86)],
       },
       {
@@ -131,6 +137,7 @@
       gap: 100,
       showPageNum: true,
       includeBackCover: false,
+      randomPlace: false, // 자동배치 시 신규 사진만 랜덤 순서로 배치
       coverMeta: {
         title: 'MONOCHROME SILHOUETTE',
         subtitle: '2026 Personal Editorial Lookbook',
@@ -138,6 +145,7 @@
         photographer: 'STUDIO SEOUL',
         location: 'SEONGSU, SEOUL',
         date: '2026.12',
+        coverLines: 'THE NEW SILHOUETTE\nBEAUTY EDIT — FW26\n모델 인터뷰 · 촬영 비하인드',
       },
       backSpec: {
         height: '176cm',
@@ -168,6 +176,9 @@
         );
         if (!hasBlob) safePages = parsed.pages;
       }
+      safePages.forEach((pg) => {
+        if (pg && pg.type === 'cover' && !COVER_STYLES.includes(pg.coverStyle)) pg.coverStyle = 'gallery';
+      });
       return {
         ...def,
         ...parsed,
@@ -829,6 +840,24 @@
         label: '표지 · 풀블리드 매거진형',
       };
     }
+    if (style === 'magazine') {
+      // 패션 매거진: 풀블리드 화보 + 상단 마스트헤드 + 하단 커버라인
+      return {
+        photoRect: { x: 0, y: 0, w: W, h: H },
+        label: '표지 · 패션 매거진형',
+      };
+    }
+    if (style === 'editorial-min') {
+      // 에디토리얼 미니멀: 여백 속 우측 치우친 프레임 + 겹치는 큰 타이포 (가로 사진은 넓고 낮게)
+      const isLand = ratio > 1.05;
+      const rect = isLand
+        ? { x: W * 0.22, y: H * 0.30, w: W * 0.72, h: H * 0.42 }
+        : { x: W * 0.36, y: H * 0.15, w: W * 0.58, h: H * 0.68 };
+      return {
+        photoRect: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) },
+        label: '표지 · 에디토리얼 미니멀형',
+      };
+    }
     if (style === 'split') {
       const topH = hasAnyText ? Math.round(H * 0.27) : pad;
       const availW = W - pad * 2;
@@ -872,7 +901,8 @@
       (c.model || '').trim() ||
       (c.photographer || '').trim() ||
       (c.location || '').trim() ||
-      (c.date || '').trim()
+      (c.date || '').trim() ||
+      (c.coverLines || '').trim()
     );
   }
 
@@ -884,6 +914,14 @@
     if (c.location && c.location.trim()) pairs.push(['LOCATION', c.location.trim()]);
     if (c.date && c.date.trim()) pairs.push(['CREDIT', c.date.trim()]);
     return pairs;
+  }
+
+  function getCoverLines() {
+    return String(state.coverMeta.coverLines || '')
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 5);
   }
 
   // ==================== 여백 배경 패턴 엔진 (모던 / 클래식 / 심플 — DOM SVG & PDF Canvas 1:1 공유) ====================
@@ -1168,7 +1206,7 @@
     const spec = PAPER_SPECS[state.paperFormat];
     const W = spec.w;
     const H = spec.h;
-    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && page.coverStyle === 'bleed'));
+    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && isFullBleedCover(page)));
 
     const el = document.createElement('div');
     el.className = `album-page format-${state.paperFormat} theme-${state.theme} font-${state.fontStyle} ${hasPat ? 'has-pattern' : ''} ${isActivePage ? 'is-active-page' : ''}`;
@@ -1192,28 +1230,72 @@
     if (page.type === 'cover') {
       const { photoRect } = computeCoverLayout(page, W, H, state.padding);
       const slot = page.slots[0];
-      const slotEl = createSlotElement(slot, photoRect, W, H, 0, isInteractive && isActivePage, page.coverStyle === 'bleed');
+      const slotEl = createSlotElement(slot, photoRect, W, H, 0, isInteractive && isActivePage, isFullBleedCover(page) || page.coverStyle === 'editorial-min');
       el.appendChild(slotEl);
 
-      if (page.coverStyle === 'bleed' && hasCoverMetaText()) {
+      if (isFullBleedCover(page) && hasCoverMetaText()) {
         const scrim = document.createElement('div');
-        scrim.className = 'cover-scrim';
+        scrim.className = page.coverStyle === 'magazine' ? 'cover-scrim cover-scrim-mag' : 'cover-scrim';
         el.appendChild(scrim);
       }
 
       if (hasCoverMetaText()) {
         const c = state.coverMeta;
         const credits = getCoverCreditPairs();
-        const tb = document.createElement('div');
-        const posCls = page.coverStyle === 'split' ? 'pos-top' : 'pos-bottom';
-        const lightCls = page.coverStyle === 'bleed' ? 'is-light' : '';
-        tb.className = `cover-text-block ${posCls} ${lightCls}`;
-        tb.innerHTML = `
-          ${c.title && c.title.trim() ? `<div class="cover-title">${escapeHtml(c.title.trim())}</div>` : ''}
-          ${c.subtitle && c.subtitle.trim() ? `<div class="cover-sub">${escapeHtml(c.subtitle.trim())}</div>` : ''}
-          ${credits.length ? `<div class="cover-credits">${credits.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
-        `;
-        el.appendChild(tb);
+        const title = (c.title || '').trim();
+        const subtitle = (c.subtitle || '').trim();
+
+        if (page.coverStyle === 'magazine') {
+          // 패션 매거진: 상단 마스트헤드 + 하단 커버라인
+          const metaBits = [(c.date || '').trim(), (c.location || '').trim()].filter(Boolean);
+          const mast = document.createElement('div');
+          mast.className = 'cover-mag-masthead';
+          mast.innerHTML = `
+            ${metaBits.length ? `<div class="cover-mag-meta"><span>${escapeHtml(metaBits[0])}</span>${metaBits[1] ? `<span>${escapeHtml(metaBits[1])}</span>` : ''}</div>` : ''}
+            ${title ? `<div class="cover-mag-title">${escapeHtml(title)}</div>` : ''}
+            <div class="cover-mag-rule"></div>
+            ${subtitle ? `<div class="cover-mag-sub">${escapeHtml(subtitle)}</div>` : ''}
+          `;
+          el.appendChild(mast);
+
+          const lines = getCoverLines();
+          const bottom = document.createElement('div');
+          bottom.className = 'cover-mag-bottom';
+          bottom.innerHTML = `
+            ${lines.length ? `<div class="cover-mag-lines">${lines.map((ln) => `<div class="cover-mag-line">${escapeHtml(ln)}</div>`).join('')}</div>` : ''}
+            ${credits.length ? `<div class="cover-mag-credits">${credits.map(([k, v]) => `<span><em>${k}</em> ${escapeHtml(v)}</span>`).join('')}</div>` : ''}
+          `;
+          el.appendChild(bottom);
+        } else if (page.coverStyle === 'editorial-min') {
+          // 에디토리얼 미니멀: 여백 + 사진과 겹치는 큰 타이포 + 세로 모델명
+          const metaBits = [(c.date || '').trim(), (c.location || '').trim()].filter(Boolean);
+          const wrap = document.createElement('div');
+          wrap.className = 'cover-ed-wrap';
+          wrap.innerHTML = `
+            ${metaBits.length ? `<div class="cover-ed-meta">${metaBits.map((x) => `<span>${escapeHtml(x)}</span>`).join('')}</div>` : ''}
+            ${title ? `<div class="cover-ed-title">${escapeHtml(title)}</div>` : ''}
+            ${subtitle ? `<div class="cover-ed-sub">${escapeHtml(subtitle)}</div>` : ''}
+            ${credits.length ? `<div class="cover-ed-credits">${credits.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
+          `;
+          el.appendChild(wrap);
+          if ((c.model || '').trim()) {
+            const vert = document.createElement('div');
+            vert.className = 'cover-ed-vertical';
+            vert.textContent = c.model.trim();
+            el.appendChild(vert);
+          }
+        } else {
+          const tb = document.createElement('div');
+          const posCls = page.coverStyle === 'split' ? 'pos-top' : 'pos-bottom';
+          const lightCls = page.coverStyle === 'bleed' ? 'is-light' : '';
+          tb.className = `cover-text-block ${posCls} ${lightCls}`;
+          tb.innerHTML = `
+            ${title ? `<div class="cover-title">${escapeHtml(title)}</div>` : ''}
+            ${subtitle ? `<div class="cover-sub">${escapeHtml(subtitle)}</div>` : ''}
+            ${credits.length ? `<div class="cover-credits">${credits.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
+          `;
+          el.appendChild(tb);
+        }
       }
       return el;
     }
@@ -1479,8 +1561,18 @@
   }
 
   // ==================== 스마트 자동 페이지 구성 (10장 내외 최적 배분) ====================
-  function autoPaginateFromPool(pool) {
-    if (!pool.length) return;
+  // Fisher-Yates 셔플 (원본 배열은 건드리지 않고 섞인 복사본 반환)
+  function shuffleArray(arr, rng = Math.random) {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  // 사진 배열을 표지 + 내지 페이지들로 구성 (순서 그대로 사용)
+  function buildAutoPages(pool) {
     const pages = [
       {
         id: 'cover',
@@ -1489,18 +1581,24 @@
         slots: [makeSlotFromPhoto(pool[0], 86)],
       },
     ];
-    const rest = pool.slice(1);
+    pages.push(...buildInnerPagesFromPhotos(pool.slice(1)));
+    return pages;
+  }
+
+  // 사진 배열을 내지 페이지들로만 구성 (랜덤 배치의 신규 사진 추가용)
+  function buildInnerPagesFromPhotos(photos) {
+    const pages = [];
     let idx = 0;
     let patternStep = 0;
     // 리듬감 있는 화보 흐름: 11장 이상이면 4장 페이지도 자동 포함, 그 외 2->3->1->2...
-    const pattern = rest.length >= 11 ? [2, 4, 1, 3, 2, 4] : [2, 3, 1, 2, 1, 2, 3];
+    const pattern = photos.length >= 11 ? [2, 4, 1, 3, 2, 4] : [2, 3, 1, 2, 1, 2, 3];
 
-    while (idx < rest.length) {
-      const remain = rest.length - idx;
+    while (idx < photos.length) {
+      const remain = photos.length - idx;
       let take = pattern[patternStep % pattern.length];
       if (remain <= take) take = remain;
       else if (remain - take === 1 && take === 3) take = 2; // 마지막 1장 고립 방지 균형
-      const chunk = rest.slice(idx, idx + take);
+      const chunk = photos.slice(idx, idx + take);
       const slots = chunk.map((ph, ci) => {
         // 3장 중 가로 사진이 첫 번째면 강조(76)로 자동 연출!
         const isFirstLandHero = take === 3 && ci === 0 && getOrientation(ph.w, ph.h) === 'L';
@@ -1517,13 +1615,51 @@
       idx += take;
       patternStep++;
     }
+    return pages;
+  }
 
-    state.pages = pages;
+  function autoPaginateFromPool(pool) {
+    if (!pool.length) return;
+
+    if (state.randomPlace) {
+      // 랜덤 배치: 새로 추가된(아직 배치되지 않은) 사진만 섞는다. 기존 배치는 건드리지 않는다.
+      const placedSrcs = new Set();
+      state.pages.forEach((pg) => (pg.slots || []).forEach((slot) => { if (slot && slot.src) placedSrcs.add(slot.src); }));
+      const placedInPool = pool.filter((ph) => placedSrcs.has(ph.src));
+      const unplaced = pool.filter((ph) => !placedSrcs.has(ph.src));
+
+      if (!unplaced.length) {
+        showToast('랜덤 배치: 새로 추가된 사진이 없어 기존 배치를 그대로 유지했습니다.');
+        return;
+      }
+      const shuffled = shuffleArray(unplaced);
+
+      if (!placedInPool.length) {
+        // 아직 아무것도 배치되지 않은 새 앨범: 전체를 섞어 자동 구성
+        state.pages = buildAutoPages(shuffled);
+        state.activePageIdx = 0;
+        state.activeSlotIdx = 0;
+        saveState();
+        renderAll();
+        showToast(`랜덤 배치: 사진 ${shuffled.length}장을 무작위 순서로 섞어 ${state.pages.length}페이지 미니앨범을 자동 구성했습니다.`);
+        return;
+      }
+
+      // 기존 페이지는 그대로 두고, 섞인 신규 사진만 뒤에 내지 페이지로 추가
+      const addedPages = buildInnerPagesFromPhotos(shuffled);
+      state.pages = [...state.pages, ...addedPages];
+      saveState();
+      renderAll();
+      showToast(`랜덤 배치: 새로 추가된 사진 ${shuffled.length}장을 무작위 순서로 섞어 ${addedPages.length}페이지를 뒤에 추가했습니다. 기존 배치는 그대로입니다.`);
+      return;
+    }
+
+    state.pages = buildAutoPages(pool);
     state.activePageIdx = 0;
     state.activeSlotIdx = 0;
     saveState();
     renderAll();
-    showToast(`사진 ${pool.length}장의 가로·세로 비율을 분석해 ${pages.length}페이지 미니앨범을 자동 구성했습니다.`);
+    showToast(`사진 ${pool.length}장의 가로·세로 비율을 분석해 ${state.pages.length}페이지 미니앨범을 자동 구성했습니다.`);
   }
 
   // ==================== 다중 사진 업로드 (자연 가로/세로 크기 자동 측정!) ====================
@@ -2019,6 +2155,7 @@
     document.getElementById('inCoverPhoto').value = c.photographer || '';
     document.getElementById('inCoverLoc').value = c.location || '';
     document.getElementById('inCoverDate').value = c.date || '';
+    document.getElementById('inCoverLines').value = c.coverLines || '';
 
     document.querySelectorAll('[data-theme]').forEach((b) => b.classList.toggle('active', b.dataset.theme === state.theme));
     const curPat = state.bgPattern || 'none';
@@ -2042,6 +2179,7 @@
     document.getElementById('rangeGap').value = state.gap;
     document.getElementById('valGap').textContent = `${state.gap}%`;
     document.getElementById('chkPageNum').checked = Boolean(state.showPageNum);
+    document.getElementById('chkRandomPlace').checked = Boolean(state.randomPlace);
 
     const bs = state.backSpec;
     document.getElementById('inSpecHeight').value = bs.height || '';
@@ -2297,6 +2435,207 @@
     });
   }
 
+
+  // 폰트 크기를 maxW에 맞게 축소해 ctx.font에 적용하고 최종 px 반환
+  function fitCoverFont(ctx, text, weight, px, family, maxW, trackRatio) {
+    let size = px;
+    ctx.font = `${weight} ${size}px ${family}`;
+    const w = measureTracked(ctx, text, Math.round(size * trackRatio));
+    if (w > maxW && w > 0) {
+      size = Math.max(10, Math.round(size * Math.max(0.4, maxW / w)));
+      ctx.font = `${weight} ${size}px ${family}`;
+    }
+    return size;
+  }
+
+  // 패션 매거진형 표지 Canvas (DOM .cover-mag-* 와 동일 구성)
+  function drawCoverMagazine(ctx, cw, ch, scale, tScale, trScale) {
+    const c = state.coverMeta;
+    const credits = getCoverCreditPairs();
+    const lines = getCoverLines();
+    const marginX = Math.round(cw * 0.06);
+    const safeW = cw - marginX * 2;
+    ctx.textBaseline = 'top';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = Math.round(cw * 0.014);
+    ctx.shadowOffsetY = Math.round(cw * 0.002);
+
+    let y = Math.round(ch * 0.042);
+    const metaBits = [(c.date || '').trim(), (c.location || '').trim()].filter(Boolean);
+    if (metaBits.length) {
+      const metaPx = Math.round(cw * 0.02);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = `600 ${metaPx}px ${COVER_SANS_FONT}`;
+      drawTracked(ctx, metaBits[0].toUpperCase(), marginX, y, Math.round(metaPx * 0.28), 'left');
+      if (metaBits[1]) drawTracked(ctx, metaBits[1].toUpperCase(), cw - marginX, y, Math.round(metaPx * 0.28), 'right');
+      y += Math.round(metaPx * 1.7);
+    }
+    const title = (c.title || '').trim().toUpperCase();
+    if (title) {
+      let titlePx = Math.round(cw * 0.115 * tScale);
+      ctx.font = `700 ${titlePx}px ${COVER_SERIF_FONT}`;
+      let titleLines = wrapTrackedText(ctx, title, safeW, Math.round(titlePx * 0.04 * trScale));
+      const maxTW = Math.max(...titleLines.map((ln) => measureTracked(ctx, ln, Math.round(titlePx * 0.04 * trScale))), 0);
+      if (maxTW > safeW) {
+        titlePx = Math.max(12, Math.round(titlePx * Math.max(0.4, safeW / maxTW)));
+        ctx.font = `700 ${titlePx}px ${COVER_SERIF_FONT}`;
+        titleLines = wrapTrackedText(ctx, title, safeW, Math.round(titlePx * 0.04 * trScale));
+      }
+      ctx.fillStyle = '#ffffff';
+      titleLines.forEach((ln) => {
+        drawTracked(ctx, ln, cw / 2, y, Math.round(titlePx * 0.04 * trScale), 'center');
+        y += Math.round(titlePx * 1.04);
+      });
+      y += Math.round(cw * 0.011);
+    }
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = Math.max(1, Math.round(scale * 1.2));
+    ctx.beginPath(); ctx.moveTo(marginX, y); ctx.lineTo(cw - marginX, y); ctx.stroke();
+    y += Math.round(cw * 0.014);
+    const subtitle = (c.subtitle || '').trim().toUpperCase();
+    if (subtitle) {
+      const subPx = fitCoverFont(ctx, subtitle, '500', Math.round(cw * 0.023), COVER_SANS_FONT, safeW, 0.34);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      drawTracked(ctx, subtitle, cw / 2, y, Math.round(subPx * 0.34), 'center');
+    }
+
+    // 하단: 커버라인(좌측) + 크레딧 룰/행 — 아래에서 위로 쌓음
+    const credPx = Math.round(cw * 0.0195);
+    const credLineH = Math.round(credPx * 1.6);
+    let credLines = [];
+    if (credits.length) {
+      ctx.font = `600 ${credPx}px ${COVER_SANS_FONT}`;
+      const items = credits.map(([k, v]) => `${k}  ${v}`);
+      let cur = '';
+      items.forEach((it) => {
+        const cand = cur ? `${cur}   ·   ${it}` : it;
+        if (!cur || measureTracked(ctx, cand, Math.round(credPx * 0.08)) <= safeW) cur = cand;
+        else { credLines.push(cur); cur = it; }
+      });
+      if (cur) credLines.push(cur);
+    }
+    const lineSpecs = lines.map((ln, i) => {
+      const isFirst = i === 0;
+      const px = fitCoverFont(ctx, ln.toUpperCase(), isFirst ? '700' : '800',
+        Math.round(cw * (isFirst ? 0.056 : 0.041)), isFirst ? COVER_SERIF_FONT : COVER_SANS_FONT, safeW, 0.01);
+      return { text: ln.toUpperCase(), px, first: isFirst, h: Math.round(px * 1.16) };
+    });
+    const linesH = lineSpecs.reduce((a, l) => a + l.h, 0) + Math.max(0, lineSpecs.length - 1) * Math.round(cw * 0.015);
+    const credH = credLines.length ? Math.round(cw * 0.016) + credLines.length * credLineH : 0;
+    let by = Math.round(ch * 0.958) - credH - (linesH ? linesH + Math.round(cw * 0.022) : 0);
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = Math.round(cw * 0.012);
+    ctx.fillStyle = '#ffffff';
+    lineSpecs.forEach((l) => {
+      ctx.font = `${l.first ? '700' : '800'} ${l.px}px ${l.first ? COVER_SERIF_FONT : COVER_SANS_FONT}`;
+      drawTracked(ctx, l.text, marginX, by, Math.round(l.px * 0.01), 'left');
+      by += l.h + Math.round(cw * 0.015);
+    });
+    if (credLines.length) {
+      by += Math.round(cw * 0.007);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath(); ctx.moveTo(marginX, by); ctx.lineTo(cw - marginX, by); ctx.stroke();
+      by += Math.round(cw * 0.016);
+      ctx.fillStyle = '#ffffff';
+      credLines.forEach((ln) => {
+        const px = fitCoverFont(ctx, ln, '600', credPx, COVER_SANS_FONT, safeW, 0.08);
+        drawTracked(ctx, ln, marginX, by, Math.round(px * 0.08), 'left');
+        by += credLineH;
+      });
+    }
+    ctx.shadowBlur = 0;
+  }
+
+  // 에디토리얼 미니멀형 표지 Canvas (DOM .cover-ed-* 와 동일 구성)
+  function drawCoverEditorialMin(ctx, cw, ch, scale, tScale, trScale, pal) {
+    const c = state.coverMeta;
+    const credits = getCoverCreditPairs();
+    const marginX = Math.round(cw * 0.07);
+    ctx.textBaseline = 'top';
+
+    const metaBits = [(c.date || '').trim(), (c.location || '').trim()].filter(Boolean);
+    if (metaBits.length) {
+      const metaPx = Math.round(cw * 0.02);
+      ctx.fillStyle = pal.muted;
+      ctx.font = `600 ${metaPx}px ${COVER_SANS_FONT}`;
+      let mx = marginX;
+      metaBits.forEach((bit) => {
+        const t = bit.toUpperCase();
+        drawTracked(ctx, t, mx, Math.round(ch * 0.05), Math.round(metaPx * 0.3), 'left');
+        mx += measureTracked(ctx, t, Math.round(metaPx * 0.3)) + Math.round(cw * 0.03);
+      });
+    }
+
+    const title = (c.title || '').trim().toUpperCase();
+    if (title) {
+      let titlePx = Math.round(cw * 0.125 * tScale);
+      ctx.font = `700 ${titlePx}px ${COVER_SERIF_FONT}`;
+      let titleLines = wrapTrackedText(ctx, title, cw * 0.88, Math.round(titlePx * 0.01 * trScale));
+      const maxTW = Math.max(...titleLines.map((ln) => measureTracked(ctx, ln, Math.round(titlePx * 0.01 * trScale))), 0);
+      if (maxTW > cw * 0.88) {
+        titlePx = Math.max(12, Math.round(titlePx * Math.max(0.4, (cw * 0.88) / maxTW)));
+        ctx.font = `700 ${titlePx}px ${COVER_SERIF_FONT}`;
+        titleLines = wrapTrackedText(ctx, title, cw * 0.88, Math.round(titlePx * 0.01 * trScale));
+      }
+      const lineH = Math.round(titlePx * 1.06);
+      let ty = Math.round(ch * 0.85) - titleLines.length * lineH;
+      ctx.save();
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = '#ffffff';
+      titleLines.forEach((ln) => {
+        drawTracked(ctx, ln, Math.round(cw * 0.065), ty, Math.round(titlePx * 0.01 * trScale), 'left');
+        ty += lineH;
+      });
+      ctx.restore();
+    }
+
+    const subtitle = (c.subtitle || '').trim().toUpperCase();
+    if (subtitle) {
+      const subPx = fitCoverFont(ctx, subtitle, '500', Math.round(cw * 0.024), COVER_SANS_FONT, cw * 0.8, 0.26);
+      ctx.fillStyle = pal.muted;
+      drawTracked(ctx, subtitle, marginX, Math.round(ch * 0.872), Math.round(subPx * 0.26), 'left');
+    }
+
+    if (credits.length) {
+      const credPx = Math.round(cw * 0.02);
+      ctx.font = `600 ${credPx}px ${COVER_SANS_FONT}`;
+      const items = credits.map(([k, v]) => `${k}  ${v}`);
+      const credLines = [];
+      let cur = '';
+      items.forEach((it) => {
+        const cand = cur ? `${cur}   ·   ${it}` : it;
+        if (!cur || measureTracked(ctx, cand, Math.round(credPx * 0.08)) <= cw * 0.86) cur = cand;
+        else { credLines.push(cur); cur = it; }
+      });
+      if (cur) credLines.push(cur);
+      const credLineH = Math.round(credPx * 1.6);
+      let by = Math.round(ch * 0.958) - credLines.length * credLineH;
+      ctx.strokeStyle = pal.line;
+      ctx.lineWidth = Math.max(1, Math.round(scale * 1.2));
+      ctx.beginPath(); ctx.moveTo(marginX, by - Math.round(cw * 0.016)); ctx.lineTo(marginX + cw * 0.86, by - Math.round(cw * 0.016)); ctx.stroke();
+      ctx.fillStyle = pal.fg;
+      credLines.forEach((ln) => {
+        const px = fitCoverFont(ctx, ln, '600', credPx, COVER_SANS_FONT, cw * 0.86, 0.08);
+        drawTracked(ctx, ln, marginX, by, Math.round(px * 0.08), 'left');
+        by += credLineH;
+      });
+    }
+
+    const model = (c.model || '').trim().toUpperCase();
+    if (model) {
+      const vPx = Math.round(cw * 0.021);
+      ctx.save();
+      ctx.translate(Math.round(cw * 0.962), Math.round(ch / 2));
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = pal.muted;
+      ctx.font = `700 ${vPx}px ${COVER_SANS_FONT}`;
+      drawTracked(ctx, model, 0, -Math.round(vPx / 2), Math.round(vPx * 0.42), 'center');
+      ctx.restore();
+    }
+  }
+
   async function renderPageToCanvas(page, pageIdx, totalPages, dpi) {
     const spec = PAPER_SPECS[state.paperFormat];
     const [cw, ch] = dpi === 300 ? spec.dpi300 : spec.dpi150;
@@ -2326,7 +2665,7 @@
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, cw, ch);
 
-    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && page.coverStyle === 'bleed'));
+    const hasPat = Boolean(state.bgPattern && state.bgPattern !== 'none' && !(page.type === 'cover' && isFullBleedCover(page)));
     if (hasPat) {
       drawPagePatternOnCanvas(ctx, cw, ch, spec.w, spec.h, state.bgPattern, state.theme, state.patternOpacity);
     }
@@ -2338,18 +2677,28 @@
       drawSlotOnCanvas(
         ctx, img, slot,
         photoRect.x * scale, photoRect.y * scale, photoRect.w * scale, photoRect.h * scale,
-        hasPat && page.coverStyle !== 'bleed' && slot.fitContain !== false ? null : pal.soft,
-        page.coverStyle === 'bleed'
+        hasPat && !isFullBleedCover(page) && slot.fitContain !== false ? null : pal.soft,
+        isFullBleedCover(page) || page.coverStyle === 'editorial-min'
       );
 
-      if (page.coverStyle === 'bleed' && hasCoverMetaText()) {
+      if (isFullBleedCover(page) && hasCoverMetaText()) {
+        const isMag = page.coverStyle === 'magazine';
         const grad = ctx.createLinearGradient(0, 0, 0, ch);
-        grad.addColorStop(0, 'rgba(0,0,0,0.42)');
-        grad.addColorStop(0.35, 'rgba(0,0,0,0.02)');
-        grad.addColorStop(0.65, 'rgba(0,0,0,0.06)');
-        grad.addColorStop(1, 'rgba(0,0,0,0.7)');
+        grad.addColorStop(0, isMag ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.42)');
+        grad.addColorStop(0.35, isMag ? 'rgba(0,0,0,0.05)' : 'rgba(0,0,0,0.02)');
+        grad.addColorStop(0.65, isMag ? 'rgba(0,0,0,0.02)' : 'rgba(0,0,0,0.06)');
+        grad.addColorStop(1, isMag ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.7)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, cw, ch);
+      }
+
+      if (hasCoverMetaText() && page.coverStyle === 'magazine') {
+        drawCoverMagazine(ctx, cw, ch, scale, tScale, trScale);
+        return canvas;
+      }
+      if (hasCoverMetaText() && page.coverStyle === 'editorial-min') {
+        drawCoverEditorialMin(ctx, cw, ch, scale, tScale, trScale, pal);
+        return canvas;
       }
 
       if (hasCoverMetaText()) {
@@ -2768,6 +3117,13 @@
             }
           });
         });
+        const coverPage = pages.find((pg) => pg.type === 'cover');
+        if (coverPage && (coverPage.coverStyle === 'magazine' || coverPage.coverStyle === 'editorial-min')) {
+          const coverText = [state.coverMeta.title, state.coverMeta.subtitle, state.coverMeta.coverLines, state.coverMeta.model]
+            .filter(Boolean).join(' ') || '표지';
+          if (!fontSamples.has('maruburi')) fontSamples.set('maruburi', coverText);
+          if (!fontSamples.has('pretendard')) fontSamples.set('pretendard', coverText);
+        }
         await Promise.all(
           [...fontSamples.entries()].map(([key, sample]) => {
             const f = CAPTION_FONTS[key] || CAPTION_FONTS[DEFAULT_CAPTION_FONT];
@@ -2829,6 +3185,13 @@
 
     document.getElementById('btnAutoPaginate').addEventListener('click', () => {
       autoPaginateFromPool(userUploads.length ? userUploads : SAMPLE_POOL);
+    });
+    document.getElementById('chkRandomPlace').addEventListener('change', (e) => {
+      state.randomPlace = e.target.checked;
+      saveState();
+      showToast(state.randomPlace
+        ? '랜덤 배치 ON: 자동 배치 시 새로 추가된 사진만 무작위 순서로 섞어 배치합니다.'
+        : '랜덤 배치 OFF: 자동 배치 시 사진 순서대로 배치합니다.');
     });
     document.getElementById('btnAutoFromPool').addEventListener('click', () => {
       if (userUploads.length) autoPaginateFromPool(userUploads);
@@ -3255,6 +3618,7 @@
     bindCover('inCoverPhoto', 'photographer');
     bindCover('inCoverLoc', 'location');
     bindCover('inCoverDate', 'date');
+    bindCover('inCoverLines', 'coverLines');
 
     // 뒷표지 스펙 입력
     const bindSpec = (id, key) => {
