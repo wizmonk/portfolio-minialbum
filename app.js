@@ -25,6 +25,27 @@
   const COVER_SANS_FONT = '"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif';
   const isFullBleedCover = (page) => page && (page.coverStyle === 'bleed' || page.coverStyle === 'magazine');
 
+  const THEME_BG = { white: '#ffffff', ivory: '#f6f3ee', black: '#131316' };
+
+  function getRelativeLuminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return 1;
+    const n = parseInt(m[1], 16);
+    const lin = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  }
+
+  // 에디토리얼 큰 타이틀: mix-blend는 부모 stacking context 때문에 배경과 섞이지 않을 수 있어
+  // 배경 밝기로 잉크색을 직접 고르고, 사진과 겹치는 부분은 반대색 헤일로로 가독성을 확보한다.
+  function getEditorialTitleColors(bg) {
+    return getRelativeLuminance(bg) > 0.35
+      ? { color: '#16130f', halo: 'rgba(246,243,238,0.92)' }
+      : { color: '#ffffff', halo: 'rgba(0,0,0,0.62)' };
+  }
+
   // ==================== 무료 예시 사진 10장 (세로 6 + 가로 4 혼합) ====================
   const SAMPLE_POOL = [
     { id: 's01', src: 'samples/p01.jpg', file: 'p01.jpg', tag: '뷰티 메인', w: 800, h: 1200, isSample: true },
@@ -1273,7 +1294,7 @@
           wrap.className = 'cover-ed-wrap';
           wrap.innerHTML = `
             ${metaBits.length ? `<div class="cover-ed-meta">${metaBits.map((x) => `<span>${escapeHtml(x)}</span>`).join('')}</div>` : ''}
-            ${title ? `<div class="cover-ed-title">${escapeHtml(title)}</div>` : ''}
+            ${title ? `<div class="cover-ed-title" style="color:${getEditorialTitleColors(THEME_BG[state.theme] || THEME_BG.white).color};text-shadow:0 0 0.55cqw ${getEditorialTitleColors(THEME_BG[state.theme] || THEME_BG.white).halo},0 0 1.6cqw ${getEditorialTitleColors(THEME_BG[state.theme] || THEME_BG.white).halo}">${escapeHtml(title)}</div>` : ''}
             ${subtitle ? `<div class="cover-ed-sub">${escapeHtml(subtitle)}</div>` : ''}
             ${credits.length ? `<div class="cover-ed-credits">${credits.map(([k, v]) => `<div><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join('')}</div>` : ''}
           `;
@@ -1622,11 +1643,17 @@
     if (!pool.length) return;
 
     if (state.randomPlace) {
-      // 랜덤 배치: 새로 추가된(아직 배치되지 않은) 사진만 섞는다. 기존 배치는 건드리지 않는다.
+      // 랜덤 배치: 기본 예시사진(samples)은 대상에서 제외하고, 사용자가 추가한 사진만 섞는다.
+      const addedPool = pool.filter((ph) => ph && !ph.isSample && !String(ph.src || '').startsWith('samples/'));
+      if (!addedPool.length) {
+        showToast('랜덤 배치: 예시사진은 제외됩니다. 추가한 사진이 없어 기존 배치를 그대로 유지했습니다.');
+        return;
+      }
+      // 새로 추가된(아직 배치되지 않은) 사진만 섞는다. 기존 배치는 건드리지 않는다.
       const placedSrcs = new Set();
       state.pages.forEach((pg) => (pg.slots || []).forEach((slot) => { if (slot && slot.src) placedSrcs.add(slot.src); }));
-      const placedInPool = pool.filter((ph) => placedSrcs.has(ph.src));
-      const unplaced = pool.filter((ph) => !placedSrcs.has(ph.src));
+      const placedInPool = addedPool.filter((ph) => placedSrcs.has(ph.src));
+      const unplaced = addedPool.filter((ph) => !placedSrcs.has(ph.src));
 
       if (!unplaced.length) {
         showToast('랜덤 배치: 새로 추가된 사진이 없어 기존 배치를 그대로 유지했습니다.');
@@ -2581,9 +2608,11 @@
       }
       const lineH = Math.round(titlePx * 1.06);
       let ty = Math.round(ch * 0.85) - titleLines.length * lineH;
+      const titleColors = getEditorialTitleColors(pal.bg);
       ctx.save();
-      ctx.globalCompositeOperation = 'difference';
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = titleColors.color;
+      ctx.shadowColor = titleColors.halo;
+      ctx.shadowBlur = Math.round(cw * 0.016);
       titleLines.forEach((ln) => {
         drawTracked(ctx, ln, Math.round(cw * 0.065), ty, Math.round(titlePx * 0.01 * trScale), 'left');
         ty += lineH;
@@ -2684,10 +2713,10 @@
       if (isFullBleedCover(page) && hasCoverMetaText()) {
         const isMag = page.coverStyle === 'magazine';
         const grad = ctx.createLinearGradient(0, 0, 0, ch);
-        grad.addColorStop(0, isMag ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.42)');
-        grad.addColorStop(0.35, isMag ? 'rgba(0,0,0,0.05)' : 'rgba(0,0,0,0.02)');
-        grad.addColorStop(0.65, isMag ? 'rgba(0,0,0,0.02)' : 'rgba(0,0,0,0.06)');
-        grad.addColorStop(1, isMag ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.7)');
+        grad.addColorStop(0, isMag ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.42)');
+        grad.addColorStop(0.35, isMag ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0.02)');
+        grad.addColorStop(0.65, isMag ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.06)');
+        grad.addColorStop(1, isMag ? 'rgba(0,0,0,0.84)' : 'rgba(0,0,0,0.7)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, cw, ch);
       }
@@ -3190,7 +3219,7 @@
       state.randomPlace = e.target.checked;
       saveState();
       showToast(state.randomPlace
-        ? '랜덤 배치 ON: 자동 배치 시 새로 추가된 사진만 무작위 순서로 섞어 배치합니다.'
+        ? '랜덤 배치 ON: 예시사진을 제외하고, 새로 추가된 사진만 무작위 순서로 섞어 배치합니다.'
         : '랜덤 배치 OFF: 자동 배치 시 사진 순서대로 배치합니다.');
     });
     document.getElementById('btnAutoFromPool').addEventListener('click', () => {

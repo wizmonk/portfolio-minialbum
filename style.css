@@ -589,7 +589,7 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
 
 /* ===== 패션화보 표지 4. 패션 매거진형 ===== */
 .cover-scrim-mag {
-  background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.05) 30%, rgba(0,0,0,0.02) 55%, rgba(0,0,0,0.72) 100%);
+  background: linear-gradient(180deg, rgba(0,0,0,0.68) 0%, rgba(0,0,0,0.14) 30%, rgba(0,0,0,0.10) 55%, rgba(0,0,0,0.84) 100%);
 }
 .cover-mag-masthead {
   position: absolute; top: 4.2%; left: 6%; right: 6%; z-index: 4;
@@ -655,7 +655,14 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   font-size: calc(12.5cqw * var(--title-scale, 1));
   letter-spacing: calc(0.01em * var(--track-scale, 1));
   line-height: 1.04; text-transform: uppercase; word-break: break-word;
-  mix-blend-mode: difference; color: #ffffff;
+  /* 배경 밝기 대비 색상은 app.js가 인라인으로 지정 (밝은 배경=어두운 잉크, 어두운 배경=흰색).
+     mix-blend-mode는 부모 stacking context 때문에 배경과 섞이지 않아 사용하지 않는다. */
+  color: #16130f;
+  text-shadow: 0 0 0.55cqw rgba(246,243,238,0.92), 0 0 1.6cqw rgba(246,243,238,0.92);
+}
+.album-page.theme-black .cover-ed-title {
+  color: #ffffff;
+  text-shadow: 0 0 0.55cqw rgba(0,0,0,0.62), 0 0 1.6cqw rgba(0,0,0,0.62);
 }
 .cover-ed-sub {
   position: absolute; left: 7%; bottom: 10.5%; max-width: 80%;
