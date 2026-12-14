@@ -218,6 +218,75 @@
     return page.caption;
   }
 
+  // ==================== 추가 텍스트 필드 (페이지당 여러 개, 기존 캡션과 병행) ====================
+  let textFieldSeq = 0;
+  const TEXT_FIELD_COLORS = ['#ffffff', '#141416', '#f0d39a', '#e5484d', '#3e8ef7', '#2fbf71'];
+
+  function normalizeTextField(f) {
+    if (!f || typeof f !== 'object') return null;
+    if (!f.id) f.id = `tf_${Date.now()}_${++textFieldSeq}`;
+    if (typeof f.text !== 'string') f.text = '';
+    if (!CAPTION_FONTS[f.font]) f.font = DEFAULT_CAPTION_FONT;
+    f.fontSize = clamp(Number(f.fontSize || 100), 60, 220);
+    if (!/^#[0-9a-fA-F]{6}$/.test(f.color || '')) f.color = '#ffffff';
+    if (!['left', 'center', 'right'].includes(f.align)) f.align = 'center';
+    f.x = clamp(typeof f.x === 'number' ? f.x : 50, 8, 92);
+    f.y = clamp(typeof f.y === 'number' ? f.y : 50, 6, 94);
+    if (typeof f.bgPill !== 'boolean') f.bgPill = false;
+    return f;
+  }
+
+  function ensureTextFields(page) {
+    if (!page || page.type !== 'inner') return [];
+    if (!Array.isArray(page.textFields)) page.textFields = [];
+    page.textFields = page.textFields.map(normalizeTextField).filter(Boolean);
+    return page.textFields;
+  }
+
+  function createTextField(existingCount) {
+    return normalizeTextField({
+      id: `tf_${Date.now()}_${++textFieldSeq}`,
+      text: '',
+      font: DEFAULT_CAPTION_FONT,
+      fontSize: 100,
+      color: '#ffffff',
+      align: 'center',
+      x: 50,
+      y: clamp(30 + existingCount * 14, 12, 88),
+      bgPill: false,
+    });
+  }
+
+  // 사진 보관함 배지용: 사진 src -> 사용 페이지 라벨 목록 (예: ['표지', '3p'])
+  function getPhotoUsageMap() {
+    const map = new Map();
+    getDisplayPages().forEach((pg, idx) => {
+      const label = pg.type === 'cover' ? '표지' : pg.type === 'backcover' ? '뒷표지' : `${idx + 1}p`;
+      (pg.slots || []).forEach((slot) => {
+        if (!slot || !slot.src) return;
+        if (!map.has(slot.src)) map.set(slot.src, []);
+        const labels = map.get(slot.src);
+        if (!labels.includes(label)) labels.push(label);
+      });
+    });
+    return map;
+  }
+
+  // 내지 페이지 순서 이동 (표지 고정). insertPos는 state.pages 기준 삽입 위치(1..length)
+  function movePageTo(fromIdx, insertPos) {
+    const len = state.pages.length;
+    if (fromIdx < 1 || fromIdx >= len) return false;
+    insertPos = clamp(insertPos, 1, len);
+    if (insertPos === fromIdx || insertPos === fromIdx + 1) return false;
+    const activePage = getDisplayPages()[state.activePageIdx];
+    const [moved] = state.pages.splice(fromIdx, 1);
+    const dest = insertPos > fromIdx ? insertPos - 1 : insertPos;
+    state.pages.splice(dest, 0, moved);
+    const ai = state.pages.indexOf(activePage);
+    state.activePageIdx = ai >= 0 ? ai : getDisplayPages().length - 1;
+    return true;
+  }
+
   function computeCaptionZone(page, W, H, pad, gap, footH) {
     const cap = page && page.caption;
     const raw = cap && typeof cap.text === 'string' ? cap.text.trim() : '';
@@ -1217,6 +1286,35 @@
       el.appendChild(capEl);
     }
 
+    // 추가 텍스트 필드 (여러 개, 개별 폰트/크기/색상, 드래그 이동)
+    ensureTextFields(page).forEach((field) => {
+      if (!field.text || !field.text.trim()) return;
+      const tfEl = document.createElement('div');
+      tfEl.className = `page-caption-block page-text-field is-overlay cap-font-${field.font} align-${field.align} ${field.bgPill ? 'has-pill' : ''}`.trim();
+      tfEl.dataset.textFieldId = field.id;
+      tfEl.style.setProperty('--cap-scale', (field.fontSize / 100).toFixed(2));
+      tfEl.style.left = `${field.x}%`;
+      tfEl.style.top = `${field.y}%`;
+      tfEl.style.color = field.color;
+      if (!field.bgPill) {
+        tfEl.style.textShadow = isLightColor(field.color)
+          ? '0 2px 10px rgba(0,0,0,0.58)'
+          : '0 1px 6px rgba(255,255,255,0.55)';
+      } else {
+        tfEl.style.background = isLightColor(field.color) ? 'rgba(14,16,21,0.62)' : 'rgba(255,255,255,0.80)';
+        tfEl.style.textShadow = 'none';
+      }
+      const tfInner = document.createElement('div');
+      tfInner.className = 'page-caption-inner';
+      tfInner.textContent = field.text.trim();
+      tfEl.appendChild(tfInner);
+      if (isInteractive && isActivePage) {
+        tfEl.title = '드래그하여 원하는 위치로 이동하세요';
+        attachTextFieldDrag(tfEl, el, field);
+      }
+      el.appendChild(tfEl);
+    });
+
     if (state.showPageNum) {
       const foot = document.createElement('div');
       foot.className = 'page-number-foot';
@@ -1339,6 +1437,45 @@
     };
     capEl.addEventListener('pointerup', end);
     capEl.addEventListener('pointercancel', end);
+  }
+
+  // 추가 텍스트 필드 드래그 이동
+  function attachTextFieldDrag(tfEl, pageEl, field) {
+    let dragging = false, sx = 0, sy = 0, ox = 50, oy = 50;
+    tfEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      sx = e.clientX; sy = e.clientY;
+      ox = field.x; oy = field.y;
+      tfEl.classList.add('is-dragging');
+      document.body.style.userSelect = 'none';
+      try { tfEl.setPointerCapture(e.pointerId); } catch {}
+    });
+    tfEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      const r = pageEl.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      field.x = clamp(Math.round(ox + ((e.clientX - sx) / r.width) * 100), 8, 92);
+      field.y = clamp(Math.round(oy + ((e.clientY - sy) / r.height) * 100), 6, 94);
+      tfEl.style.left = `${field.x}%`;
+      tfEl.style.top = `${field.y}%`;
+      const rx = document.querySelector(`[data-tf-x="${field.id}"]`);
+      const ry = document.querySelector(`[data-tf-y="${field.id}"]`);
+      if (rx) { rx.value = field.x; const v = document.querySelector(`[data-tf-xval="${field.id}"]`); if (v) v.textContent = `${field.x}%`; }
+      if (ry) { ry.value = field.y; const v = document.querySelector(`[data-tf-yval="${field.id}"]`); if (v) v.textContent = `${field.y}%`; }
+    });
+    const end = (e) => {
+      if (!dragging) return;
+      if (e) e.stopPropagation();
+      dragging = false;
+      tfEl.classList.remove('is-dragging');
+      document.body.style.userSelect = '';
+      saveState();
+    };
+    tfEl.addEventListener('pointerup', end);
+    tfEl.addEventListener('pointercancel', end);
   }
 
   // ==================== 스마트 자동 페이지 구성 (10장 내외 최적 배분) ====================
@@ -1525,6 +1662,7 @@
       const hasDel = pg.type === 'inner' || pg.type === 'backcover';
       const item = document.createElement('div');
       item.className = `page-thumb-item ${hasDel ? 'has-del' : ''} ${idx === state.activePageIdx ? 'active' : ''}`;
+      item.dataset.pageIdx = String(idx);
 
       const mini = document.createElement('div');
       mini.className = `page-mini-preview ${pg.type === 'backcover' ? 'is-backcover' : ''}`;
@@ -1544,15 +1682,25 @@
       const meta = document.createElement('div');
       meta.className = 'page-thumb-meta';
       const title = pg.type === 'cover' ? `P1 · 표지` : pg.type === 'backcover' ? `P${idx + 1} · 뒷표지` : `P${idx + 1} · 내지`;
-      const hasCap = pg.type === 'inner' && pg.caption && pg.caption.text && pg.caption.text.trim();
+      const tfCount = pg.type === 'inner' ? ensureTextFields(pg).filter((f) => f.text && f.text.trim()).length : 0;
+      const hasCap = pg.type === 'inner' && ((pg.caption && pg.caption.text && pg.caption.text.trim()) || tfCount > 0);
       const sub =
         pg.type === 'cover'
           ? '대표 1컷 + 메타'
           : pg.type === 'backcover'
           ? '스펙 · 연락처'
-          : `${pg.slots.length}장 (${pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH))).join('·')})${hasCap ? ' · T' : ''}`;
+          : `${pg.slots.length}장 (${pg.slots.map((s) => orientLabel(getOrientation(s.natW, s.natH))).join('·')})${hasCap ? ` · T${tfCount ? `+${tfCount}` : ''}` : ''}`;
       meta.innerHTML = `<span class="page-thumb-title">${title}</span><span class="page-thumb-sub">${sub}</span>`;
 
+      if (pg.type === 'inner') {
+        const handle = document.createElement('span');
+        handle.className = 'page-drag-handle';
+        handle.textContent = '⠿';
+        handle.title = '드래그하여 페이지 순서 변경';
+        handle.setAttribute('aria-label', `${title} 순서 변경 핸들`);
+        attachPageDrag(handle, item, idx);
+        item.appendChild(handle);
+      }
       item.appendChild(mini);
       item.appendChild(meta);
 
@@ -1581,6 +1729,68 @@
         renderAll();
       });
       list.appendChild(item);
+    });
+  }
+
+  // 페이지 리스트 드래그 순서 조정 (pointer events: 마우스·터치 공용, 표지/뒷표지 고정)
+  function attachPageDrag(handle, item, fromIdx) {
+    handle.addEventListener('click', (e) => e.stopPropagation());
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const list = document.getElementById('pageList');
+      const items = [...list.querySelectorAll('.page-thumb-item')];
+      const innerItems = items.filter((it) => {
+        const i = Number(it.dataset.pageIdx);
+        return i >= 1 && i < state.pages.length;
+      });
+      if (innerItems.length < 2) return;
+      let insertPos = null;
+      item.classList.add('is-dragging-page');
+      document.body.style.userSelect = 'none';
+      try { handle.setPointerCapture(e.pointerId); } catch {}
+
+      const clearIndicator = () => items.forEach((it) => it.classList.remove('drop-before', 'drop-after'));
+      const onMove = (ev) => {
+        // 리스트 가장자리 자동 스크롤
+        const lr = list.getBoundingClientRect();
+        if (ev.clientY < lr.top + 36) list.scrollTop -= 10;
+        else if (ev.clientY > lr.bottom - 36) list.scrollTop += 10;
+        if (ev.clientX < lr.left + 36) list.scrollLeft -= 10;
+        else if (ev.clientX > lr.right - 36) list.scrollLeft += 10;
+
+        const horizontal = innerItems.length > 1 &&
+          Math.abs(innerItems[0].getBoundingClientRect().top - innerItems[1].getBoundingClientRect().top) < 4;
+        insertPos = state.pages.length; // 기본: 맨 뒤
+        for (const it of innerItems) {
+          const r = it.getBoundingClientRect();
+          const mid = horizontal ? r.left + r.width / 2 : r.top + r.height / 2;
+          const pos = horizontal ? ev.clientX : ev.clientY;
+          if (pos < mid) { insertPos = Number(it.dataset.pageIdx); break; }
+        }
+        clearIndicator();
+        const target = items.find((it) => Number(it.dataset.pageIdx) === insertPos);
+        if (target) target.classList.add('drop-before');
+        else innerItems[innerItems.length - 1].classList.add('drop-after');
+      };
+      const onUp = () => {
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+        clearIndicator();
+        item.classList.remove('is-dragging-page');
+        document.body.style.userSelect = '';
+        const movedPage = state.pages[fromIdx];
+        if (insertPos !== null && movePageTo(fromIdx, insertPos)) {
+          saveState();
+          renderAll();
+          showToast(`페이지를 P${state.pages.indexOf(movedPage) + 1} 위치로 이동했습니다.`);
+        }
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+      onMove(e);
     });
   }
 
@@ -1651,6 +1861,8 @@
     document.getElementById('innerLayoutBox').style.display = isInner ? 'flex' : 'none';
     document.getElementById('sizeMorphGroup').style.display = isBack ? 'none' : 'flex';
     document.getElementById('pageTextGroup').style.display = isInner ? 'flex' : 'none';
+    document.getElementById('textFieldsGroup').style.display = isInner ? 'flex' : 'none';
+    if (isInner) renderTextFieldEditor(pg);
     document.getElementById('pageOrderGroup').style.display = isInner ? 'flex' : 'none';
 
     if (isCover) {
@@ -1773,13 +1985,17 @@
     const poolGrid = document.getElementById('photoPoolGrid');
     poolGrid.innerHTML = '';
     const curSlot = !isBack ? pg.slots[state.activeSlotIdx] : null;
+    const usageMap = getPhotoUsageMap();
     getAllPoolPhotos().forEach((ph) => {
       const o = getOrientation(ph.w, ph.h);
+      const usedOn = usageMap.get(ph.src) || [];
+      const usageLabel = usedOn.length ? usedOn.join(' · ') : '미사용';
       const el = document.createElement('div');
-      el.className = `pool-item ${curSlot && curSlot.src === ph.src ? 'selected' : ''}`;
-      el.title = `${ph.file} (${ph.w}×${ph.h} · ${orientLabel(o)})`;
+      el.className = `pool-item ${curSlot && curSlot.src === ph.src ? 'selected' : ''} ${usedOn.length ? 'is-used' : 'is-unused'}`;
+      el.title = `${ph.file} (${ph.w}×${ph.h} · ${orientLabel(o)}) · 사용: ${usageLabel}`;
       el.innerHTML = `
         <span class="pool-badge ${o === 'L' ? 'is-land' : ''}">${orientLabel(o)}</span>
+        <span class="pool-usage-badge ${usedOn.length ? '' : 'is-unused'}">${escapeHtml(usageLabel)}</span>
         <img src="${ph.src}" alt="${escapeHtml(ph.tag)}" loading="lazy" />
         <span class="pool-cap">${escapeHtml(ph.tag)}</span>
       `;
@@ -1833,6 +2049,134 @@
     document.getElementById('inSpecShoes').value = bs.shoes || '';
     document.getElementById('inSpecInsta').value = bs.insta || '';
     document.getElementById('inSpecContact').value = bs.contact || '';
+  }
+
+  // 추가 텍스트 필드 편집 카드 렌더링 (입력 중 포커스 보호)
+  function renderTextFieldEditor(pg) {
+    const wrap = document.getElementById('textFieldsWrap');
+    if (!wrap) return;
+    const fields = ensureTextFields(pg);
+    const sig = `${pg.id || ''}:${fields.map((f) => f.id).join(',')}`;
+    const focusInside = wrap.contains(document.activeElement);
+    if (focusInside && wrap.dataset.sig === sig) return;
+    wrap.dataset.sig = sig;
+    wrap.innerHTML = '';
+    if (!fields.length) {
+      const empty = document.createElement('p');
+      empty.className = 'helper-text';
+      empty.textContent = '아직 추가 텍스트가 없습니다. [+ 텍스트 추가]를 눌러 제목·날짜·장소 등을 따로 올려보세요.';
+      wrap.appendChild(empty);
+      return;
+    }
+    const FONT_BTNS = [
+      ['pretendard', '프리텐다드'],
+      ['maruburi', '마루 부리'],
+      ['gowun', '고운바탕'],
+    ];
+    fields.forEach((field, fi) => {
+      const card = document.createElement('div');
+      card.className = 'text-field-card';
+      card.innerHTML = `
+        <div class="weight-head">
+          <strong>텍스트 ${fi + 1}</strong>
+          <button type="button" class="btn-link tf-del">삭제</button>
+        </div>
+        <div class="field"><textarea rows="2" class="tf-text" placeholder="텍스트 입력 (빈칸이면 미표시)"></textarea></div>
+        <div class="seg-3 tf-fonts">
+          ${FONT_BTNS.map(([key, label]) => `<button type="button" class="seg-btn font-preview-${key} ${field.font === key ? 'active' : ''}" data-tf-font="${key}">${label}</button>`).join('')}
+        </div>
+        <div class="slider-field">
+          <div class="slider-head"><span>크기</span><strong class="tf-size-val">${field.fontSize}%</strong></div>
+          <input type="range" class="tf-size" min="60" max="220" step="5" value="${field.fontSize}" />
+        </div>
+        <div class="group-title-row">
+          <label class="group-title">색상</label>
+          <div class="tf-color-row">
+            ${TEXT_FIELD_COLORS.map((c) => `<button type="button" class="tf-swatch ${field.color === c ? 'active' : ''}" data-tf-color="${c}" style="background:${c}" title="${c}" aria-label="색상 ${c}"></button>`).join('')}
+            <input type="color" class="tf-color-input" value="${field.color}" title="직접 색상 선택" />
+          </div>
+        </div>
+        <div class="group-title-row">
+          <div class="mini-seg">
+            ${['left', 'center', 'right'].map((a) => `<button type="button" class="mini-seg-btn ${field.align === a ? 'active' : ''}" data-tf-align="${a}">${a === 'left' ? '좌' : a === 'center' ? '중앙' : '우'}</button>`).join('')}
+          </div>
+          <label class="check-item"><input type="checkbox" class="tf-pill" ${field.bgPill ? 'checked' : ''} /> 배경 박스</label>
+        </div>
+        <div class="slider-field">
+          <div class="slider-head"><span>가로 위치 (X)</span><strong data-tf-xval="${field.id}">${field.x}%</strong></div>
+          <input type="range" data-tf-x="${field.id}" min="8" max="92" step="1" value="${field.x}" />
+        </div>
+        <div class="slider-field">
+          <div class="slider-head"><span>세로 위치 (Y)</span><strong data-tf-yval="${field.id}">${field.y}%</strong></div>
+          <input type="range" data-tf-y="${field.id}" min="6" max="94" step="1" value="${field.y}" />
+        </div>
+      `;
+      const ta = card.querySelector('.tf-text');
+      ta.value = field.text || '';
+      ta.dataset.font = field.font;
+      ta.addEventListener('input', (e) => {
+        field.text = e.target.value;
+        saveState();
+        renderPageRail(getDisplayPages());
+        renderStage();
+      });
+      card.querySelector('.tf-del').addEventListener('click', () => {
+        const arr = ensureTextFields(pg);
+        const i = arr.indexOf(field);
+        if (i >= 0) arr.splice(i, 1);
+        saveState();
+        renderAll();
+        showToast(`텍스트 ${fi + 1}을 삭제했습니다.`);
+      });
+      card.querySelectorAll('[data-tf-font]').forEach((b) => b.addEventListener('click', () => {
+        field.font = CAPTION_FONTS[b.dataset.tfFont] ? b.dataset.tfFont : DEFAULT_CAPTION_FONT;
+        ta.dataset.font = field.font;
+        card.querySelectorAll('[data-tf-font]').forEach((x) => x.classList.toggle('active', x === b));
+        saveState();
+        renderStage();
+      }));
+      const sizeRng = card.querySelector('.tf-size');
+      sizeRng.addEventListener('input', (e) => {
+        field.fontSize = Number(e.target.value);
+        card.querySelector('.tf-size-val').textContent = `${field.fontSize}%`;
+        saveState();
+        renderStage();
+      });
+      const applyColor = (c) => {
+        if (!/^#[0-9a-fA-F]{6}$/.test(c || '')) return;
+        field.color = c.toLowerCase();
+        card.querySelector('.tf-color-input').value = field.color;
+        card.querySelectorAll('[data-tf-color]').forEach((x) => x.classList.toggle('active', x.dataset.tfColor === field.color));
+        saveState();
+        renderStage();
+      };
+      card.querySelectorAll('[data-tf-color]').forEach((b) => b.addEventListener('click', () => applyColor(b.dataset.tfColor)));
+      card.querySelector('.tf-color-input').addEventListener('input', (e) => applyColor(e.target.value));
+      card.querySelectorAll('[data-tf-align]').forEach((b) => b.addEventListener('click', () => {
+        field.align = b.dataset.tfAlign;
+        card.querySelectorAll('[data-tf-align]').forEach((x) => x.classList.toggle('active', x === b));
+        saveState();
+        renderStage();
+      }));
+      card.querySelector('.tf-pill').addEventListener('change', (e) => {
+        field.bgPill = e.target.checked;
+        saveState();
+        renderStage();
+      });
+      card.querySelector(`[data-tf-x="${field.id}"]`).addEventListener('input', (e) => {
+        field.x = Number(e.target.value);
+        card.querySelector(`[data-tf-xval="${field.id}"]`).textContent = `${field.x}%`;
+        saveState();
+        renderStage();
+      });
+      card.querySelector(`[data-tf-y="${field.id}"]`).addEventListener('input', (e) => {
+        field.y = Number(e.target.value);
+        card.querySelector(`[data-tf-yval="${field.id}"]`).textContent = `${field.y}%`;
+        saveState();
+        renderStage();
+      });
+      wrap.appendChild(card);
+    });
   }
 
   function syncPhotoSlidersOnly() {
@@ -2315,6 +2659,79 @@
       ctx.restore();
     }
 
+    // 추가 텍스트 필드 Canvas 렌더링 (개별 폰트/크기/색상/위치)
+    ensureTextFields(page).forEach((field) => {
+      if (!field.text || !field.text.trim()) return;
+      const fScale = clamp(Number(field.fontSize || 100), 60, 220) / 100;
+      const fontPx = Math.round(cw * 0.023 * fScale);
+      const lineH = Math.round(fontPx * 1.38);
+      const trackPx = Math.round(fontPx * 0.05);
+      const tfFont = CAPTION_FONTS[field.font] || CAPTION_FONTS[DEFAULT_CAPTION_FONT];
+      ctx.save();
+      ctx.font = `${tfFont.weight} ${fontPx}px ${tfFont.family}`;
+      ctx.textBaseline = 'middle';
+      const maxWrapW = cw * 0.82;
+      const wrapped = [];
+      field.text.trim().split(/\r?\n/).forEach((para) => {
+        if (!para) { wrapped.push(''); return; }
+        let line = '';
+        for (const ch of Array.from(para)) {
+          const test = line + ch;
+          if (line && ctx.measureText(test).width + trackPx * test.length > maxWrapW) {
+            wrapped.push(line);
+            line = ch;
+          } else {
+            line = test;
+          }
+        }
+        if (line) wrapped.push(line);
+      });
+      const totalTextH = wrapped.length * lineH;
+      let maxLineW = 0;
+      wrapped.forEach((ln) => {
+        const chars = Array.from(ln);
+        const w = chars.reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + trackPx * Math.max(0, chars.length - 1);
+        if (w > maxLineW) maxLineW = w;
+      });
+      const padX = Math.round(cw * 0.024);
+      const padY = Math.round(cw * 0.012);
+      const pillW = maxLineW + padX * 2;
+      const pillH = totalTextH + padY * 2;
+      const cx = clamp((cw * field.x) / 100, pillW / 2 + cw * 0.02, cw - pillW / 2 - cw * 0.02);
+      const cy = clamp((ch * field.y) / 100, pillH / 2 + ch * 0.02, ch - pillH / 2 - ch * 0.02);
+      if (field.bgPill) {
+        ctx.fillStyle = isLightColor(field.color) ? 'rgba(14, 16, 21, 0.62)' : 'rgba(255, 255, 255, 0.80)';
+        const rx = cx - pillW / 2;
+        const ry = cy - pillH / 2;
+        const rad = Math.round(cw * 0.011);
+        ctx.beginPath();
+        ctx.moveTo(rx + rad, ry);
+        ctx.lineTo(rx + pillW - rad, ry);
+        ctx.quadraticCurveTo(rx + pillW, ry, rx + pillW, ry + rad);
+        ctx.lineTo(rx + pillW, ry + pillH - rad);
+        ctx.quadraticCurveTo(rx + pillW, ry + pillH, rx + pillW - rad, ry + pillH);
+        ctx.lineTo(rx + rad, ry + pillH);
+        ctx.quadraticCurveTo(rx, ry + pillH, rx, ry + pillH - rad);
+        ctx.lineTo(rx, ry + rad);
+        ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.shadowColor = isLightColor(field.color) ? 'rgba(0, 0, 0, 0.58)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.shadowBlur = Math.round(cw * 0.012);
+        ctx.shadowOffsetY = Math.round(cw * 0.0025);
+      }
+      ctx.fillStyle = field.color;
+      const align = field.align || 'center';
+      const anchorX = align === 'left' ? cx - maxLineW / 2 : align === 'right' ? cx + maxLineW / 2 : cx;
+      let startY = cy - totalTextH / 2 + lineH / 2;
+      wrapped.forEach((ln) => {
+        drawTracked(ctx, ln, anchorX, startY, trackPx, align);
+        startY += lineH;
+      });
+      ctx.restore();
+    });
+
     if (state.showPageNum) {
       ctx.fillStyle = pal.muted;
       ctx.font = `500 ${Math.round(cw * 0.019)}px ${bodyFont}`;
@@ -2339,15 +2756,21 @@
       showToast(`총 ${pages.length}페이지 PDF (${dpi} DPI)를 생성하고 있습니다...`);
       // 웹폰트(한글 3종 포함) 로딩 완료 후 Canvas에 그려야 글자가 기본 폰트로 깨지지 않음
       if (document.fonts) {
-        const usedFonts = new Set(
-          pages
-            .filter((pg) => pg.caption && pg.caption.text && pg.caption.text.trim())
-            .map((pg) => (CAPTION_FONTS[pg.caption.font] ? pg.caption.font : DEFAULT_CAPTION_FONT))
-        );
+        const fontSamples = new Map(); // fontKey -> sample text (캡션 + 추가 텍스트 필드)
+        pages.forEach((pg) => {
+          if (pg.caption && pg.caption.text && pg.caption.text.trim()) {
+            const key = CAPTION_FONTS[pg.caption.font] ? pg.caption.font : DEFAULT_CAPTION_FONT;
+            if (!fontSamples.has(key)) fontSamples.set(key, pg.caption.text);
+          }
+          ensureTextFields(pg).forEach((field) => {
+            if (field.text && field.text.trim() && !fontSamples.has(field.font)) {
+              fontSamples.set(field.font, field.text);
+            }
+          });
+        });
         await Promise.all(
-          [...usedFonts].map((key) => {
-            const f = CAPTION_FONTS[key];
-            const sample = pages.find((pg) => pg.caption && (pg.caption.font || DEFAULT_CAPTION_FONT) === key)?.caption.text || '한글';
+          [...fontSamples.entries()].map(([key, sample]) => {
+            const f = CAPTION_FONTS[key] || CAPTION_FONTS[DEFAULT_CAPTION_FONT];
             return document.fonts.load(`${f.weight} 32px ${f.family.split(',')[0]}`, sample).catch(() => {});
           })
         );
@@ -2714,6 +3137,19 @@
       renderAll();
     });
 
+    document.getElementById('btnAddTextField').addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const fields = ensureTextFields(pg);
+      const field = createTextField(fields.length);
+      fields.push(field);
+      saveState();
+      renderAll();
+      const ta = document.querySelectorAll('#textFieldsWrap .tf-text');
+      if (ta.length) ta[ta.length - 1].focus();
+      showToast(`텍스트 필드 ${fields.length}을 추가했습니다.`);
+    });
+
     // 페이지 이동/삭제 & 슬롯 순서 교체
     document.getElementById('btnMovePageUp').addEventListener('click', () => {
       const i = state.activePageIdx;
@@ -2899,6 +3335,13 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
   }
   function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+  function isLightColor(hex) {
+    const m = /^#([0-9a-fA-F]{6})$/.exec(hex || '');
+    if (!m) return true;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 150;
+  }
   function escapeHtml(s) {
     return String(s || '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')

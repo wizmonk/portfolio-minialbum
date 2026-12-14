@@ -614,6 +614,9 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
 #inPageText[data-font="pretendard"] { font-family: var(--font-kr-pretendard); }
 #inPageText[data-font="maruburi"] { font-family: var(--font-kr-maruburi); }
 #inPageText[data-font="gowun"] { font-family: var(--font-kr-gowun); }
+.tf-text[data-font="pretendard"] { font-family: var(--font-kr-pretendard); }
+.tf-text[data-font="maruburi"] { font-family: var(--font-kr-maruburi); }
+.tf-text[data-font="gowun"] { font-family: var(--font-kr-gowun); }
 .page-caption-block.align-left { justify-content: flex-start; text-align: left; }
 .page-caption-block.align-center { justify-content: center; text-align: center; }
 .page-caption-block.align-right { justify-content: flex-end; text-align: right; }
@@ -635,6 +638,7 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   user-select: none;
 }
 .page-caption-block.is-overlay .page-caption-inner { width: auto; }
+.page-caption-block.page-text-field { z-index: 7; }
 .album-page.is-active-page .page-caption-block.is-overlay:hover,
 .album-page.is-active-page .page-caption-block.is-overlay.is-dragging {
   outline: 1.5px dashed rgba(229, 196, 140, 0.9);
@@ -730,4 +734,55 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   .print-only .album-page:last-child { page-break-after: auto; break-after: auto; }
   .slot-pill, .album-slot::after { display: none !important; }
   .page-caption-block.is-overlay { outline: none !important; }
+}
+
+/* ---------- 사진 보관함 사용 페이지 배지 ---------- */
+.pool-usage-badge {
+  position: absolute; top: 4px; right: 4px; z-index: 2;
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.01em;
+  padding: 2px 6px; border-radius: 999px;
+  background: rgba(229, 196, 140, 0.92); color: #141416;
+  max-width: calc(100% - 52px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pool-usage-badge.is-unused {
+  background: rgba(16,17,20,0.78); color: rgba(242,243,245,0.55); font-weight: 600;
+}
+.pool-item.is-unused img { opacity: 0.55; filter: saturate(0.55); }
+.pool-item.is-unused:hover img { opacity: 0.85; filter: none; }
+
+/* ---------- 페이지 리스트 드래그 순서 조정 ---------- */
+.page-drag-handle {
+  flex-shrink: 0; align-self: stretch;
+  display: inline-flex; align-items: center;
+  padding: 0 1px; margin: -4px 0 -4px -4px;
+  color: rgba(242,243,245,0.38); font-size: 15px; line-height: 1;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.page-drag-handle:hover { color: var(--ui-accent); }
+.page-drag-handle:active { cursor: grabbing; }
+.page-thumb-item.is-dragging-page { opacity: 0.45; border-color: var(--ui-accent); }
+.page-thumb-item.drop-before { box-shadow: inset 0 3px 0 0 var(--ui-accent); }
+.page-thumb-item.drop-after { box-shadow: inset 0 -3px 0 0 var(--ui-accent); }
+@media (max-width: 1160px) {
+  .page-thumb-item.drop-before { box-shadow: inset 3px 0 0 0 var(--ui-accent); }
+  .page-thumb-item.drop-after { box-shadow: inset -3px 0 0 0 var(--ui-accent); }
+}
+
+/* ---------- 추가 텍스트 필드 편집 카드 ---------- */
+.text-fields-wrap { display: flex; flex-direction: column; gap: 10px; }
+.text-field-card {
+  background: #16181e; border: 1px solid var(--ui-border); border-radius: 8px;
+  padding: 9px 10px; display: flex; flex-direction: column; gap: 7px;
+}
+.text-field-card .tf-fonts .seg-btn { padding: 6px 4px; font-size: 11.5px; }
+.tf-color-row { display: inline-flex; align-items: center; gap: 5px; }
+.tf-swatch {
+  width: 20px; height: 20px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 2px solid rgba(255,255,255,0.25);
+}
+.tf-swatch.active { border-color: var(--ui-accent); box-shadow: 0 0 0 2px rgba(229,196,140,0.35); }
+.tf-color-input {
+  width: 26px; height: 24px; padding: 0; border: 1px solid var(--ui-border);
+  border-radius: 6px; background: transparent; cursor: pointer;
 }
