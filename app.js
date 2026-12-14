@@ -158,7 +158,7 @@
       gap: 100,
       showPageNum: true,
       includeBackCover: false,
-      randomPlace: false, // 자동배치 시 신규 사진만 랜덤 순서로 배치
+      randomPlace: false, // 자동배치 시 내 사진만 랜덤 순서로 전체 재배치
       coverMeta: {
         title: 'MONOCHROME SILHOUETTE',
         subtitle: '2026 Personal Editorial Lookbook',
@@ -1592,13 +1592,20 @@
     return out;
   }
 
+  function isSamplePhoto(photo) {
+    return Boolean(photo && (photo.isSample || String(photo.src || '').startsWith('samples/')));
+  }
+
   // 사진 배열을 표지 + 내지 페이지들로 구성 (순서 그대로 사용)
+  // 표지 스타일·캡션 등 기존 표지 설정은 유지하고 사진만 교체한다.
   function buildAutoPages(pool) {
+    const previousCover = state.pages.find((pg) => pg && pg.type === 'cover') || state.pages[0] || {};
     const pages = [
       {
+        ...previousCover,
         id: 'cover',
         type: 'cover',
-        coverStyle: state.pages[0] ? state.pages[0].coverStyle : 'gallery',
+        coverStyle: previousCover.coverStyle || 'gallery',
         slots: [makeSlotFromPhoto(pool[0], 86)],
       },
     ];
@@ -1606,7 +1613,7 @@
     return pages;
   }
 
-  // 사진 배열을 내지 페이지들로만 구성 (랜덤 배치의 신규 사진 추가용)
+  // 사진 배열을 내지 페이지들로만 구성
   function buildInnerPagesFromPhotos(photos) {
     const pages = [];
     let idx = 0;
@@ -1640,53 +1647,37 @@
   }
 
   function autoPaginateFromPool(pool) {
-    if (!pool.length) return;
+    const photos = (pool || []).filter(Boolean);
+    if (!photos.length) return;
 
-    if (state.randomPlace) {
-      // 랜덤 배치: 기본 예시사진(samples)은 대상에서 제외하고, 사용자가 추가한 사진만 섞는다.
-      const addedPool = pool.filter((ph) => ph && !ph.isSample && !String(ph.src || '').startsWith('samples/'));
-      if (!addedPool.length) {
-        showToast('랜덤 배치: 예시사진은 제외됩니다. 추가한 사진이 없어 기존 배치를 그대로 유지했습니다.');
-        return;
-      }
-      // 새로 추가된(아직 배치되지 않은) 사진만 섞는다. 기존 배치는 건드리지 않는다.
-      const placedSrcs = new Set();
-      state.pages.forEach((pg) => (pg.slots || []).forEach((slot) => { if (slot && slot.src) placedSrcs.add(slot.src); }));
-      const placedInPool = addedPool.filter((ph) => placedSrcs.has(ph.src));
-      const unplaced = addedPool.filter((ph) => !placedSrcs.has(ph.src));
-
-      if (!unplaced.length) {
-        showToast('랜덤 배치: 새로 추가된 사진이 없어 기존 배치를 그대로 유지했습니다.');
-        return;
-      }
-      const shuffled = shuffleArray(unplaced);
-
-      if (!placedInPool.length) {
-        // 아직 아무것도 배치되지 않은 새 앨범: 전체를 섞어 자동 구성
-        state.pages = buildAutoPages(shuffled);
-        state.activePageIdx = 0;
-        state.activeSlotIdx = 0;
-        saveState();
-        renderAll();
-        showToast(`랜덤 배치: 사진 ${shuffled.length}장을 무작위 순서로 섞어 ${state.pages.length}페이지 미니앨범을 자동 구성했습니다.`);
-        return;
-      }
-
-      // 기존 페이지는 그대로 두고, 섞인 신규 사진만 뒤에 내지 페이지로 추가
-      const addedPages = buildInnerPagesFromPhotos(shuffled);
-      state.pages = [...state.pages, ...addedPages];
+    // 내 사진이 있으면 원래 있던 예시사진은 제외하고, 내 사진만으로 처음부터 다시 구성한다.
+    const userPhotos = photos.filter((ph) => !isSamplePhoto(ph));
+    if (userPhotos.length) {
+      const orderedPhotos = state.randomPlace ? shuffleArray(userPhotos) : [...userPhotos];
+      state.pages = buildAutoPages(orderedPhotos);
+      state.activePageIdx = 0;
+      state.activeSlotIdx = 0;
       saveState();
       renderAll();
-      showToast(`랜덤 배치: 새로 추가된 사진 ${shuffled.length}장을 무작위 순서로 섞어 ${addedPages.length}페이지를 뒤에 추가했습니다. 기존 배치는 그대로입니다.`);
+      showToast(
+        `예시사진을 제외하고 내 사진 ${orderedPhotos.length}장으로 다시 구성했어요. ` +
+        `(${state.randomPlace ? '랜덤 순서' : '올린 순서'} · 총 ${state.pages.length}페이지)`
+      );
       return;
     }
 
-    state.pages = buildAutoPages(pool);
+    // 내 사진이 없을 때만 예시사진으로 구성한다. 랜덤 배치는 예시사진을 섞지 않는다.
+    if (state.randomPlace) {
+      showToast('랜덤 배치: 예시사진은 제외됩니다. 내 사진이 없어 기존 예시 구성을 그대로 유지했습니다.');
+      return;
+    }
+
+    state.pages = buildAutoPages(photos);
     state.activePageIdx = 0;
     state.activeSlotIdx = 0;
     saveState();
     renderAll();
-    showToast(`사진 ${pool.length}장의 가로·세로 비율을 분석해 ${state.pages.length}페이지 미니앨범을 자동 구성했습니다.`);
+    showToast(`예시사진 ${photos.length}장의 가로·세로 비율을 분석해 ${state.pages.length}페이지 미니앨범을 자동 구성했습니다.`);
   }
 
   // ==================== 다중 사진 업로드 (자연 가로/세로 크기 자동 측정!) ====================
@@ -3219,8 +3210,8 @@
       state.randomPlace = e.target.checked;
       saveState();
       showToast(state.randomPlace
-        ? '랜덤 배치 ON: 예시사진을 제외하고, 새로 추가된 사진만 무작위 순서로 섞어 배치합니다.'
-        : '랜덤 배치 OFF: 자동 배치 시 사진 순서대로 배치합니다.');
+        ? '랜덤 배치 ON: 예시사진을 제외하고 내 사진만 무작위 순서로 다시 자동 배치합니다.'
+        : '랜덤 배치 OFF: 예시사진을 제외하고 내 사진만 올린 순서대로 다시 자동 배치합니다.');
     });
     document.getElementById('btnAutoFromPool').addEventListener('click', () => {
       if (userUploads.length) autoPaginateFromPool(userUploads);

@@ -32,10 +32,10 @@
         + 사진 불러오기 (다중)
         <input type="file" id="inputTopUpload" accept="image/*" multiple hidden />
       </label>
-      <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="올린 사진들의 가로·세로 비율을 분석해 표지 + 내지 1~4장 페이지로 자동 배치합니다">
+      <button id="btnAutoPaginate" class="btn btn-secondary" type="button" title="내 사진이 있으면 예시사진을 제외하고 내 사진만으로 표지 + 내지를 처음부터 다시 자동 배치합니다. 내 사진이 없으면 예시사진으로 구성합니다.">
         자동 페이지 구성
       </button>
-      <label class="check-item" title="자동 배치 시 기본 예시사진은 제외하고, 새로 추가된(아직 배치되지 않은) 사진만 무작위 순서로 섞어 배치합니다. 기존 배치된 사진은 그대로 둡니다.">
+      <label class="check-item" title="켜면 예시사진을 제외한 내 사진만 무작위 순서로 다시 자동 배치합니다. 끄면 내 사진을 올린 순서대로 다시 자동 배치합니다.">
         <input type="checkbox" id="chkRandomPlace" /> 랜덤 배치
       </label>
       <div class="pdf-export-group">
@@ -358,7 +358,7 @@
             여기에 모델 사진 여러 장을 끌어다 놓으세요 (가로·세로 자동 인식)
           </div>
           <div id="poolActions" class="group-title-row" style="display:none;">
-            <button id="btnAutoFromPool" class="btn btn-secondary btn-xs" type="button">내 사진으로 앨범 자동 구성</button>
+            <button id="btnAutoFromPool" class="btn btn-secondary btn-xs" type="button" title="예시사진을 제외하고 내 사진만으로 앨범을 처음부터 다시 자동 구성합니다">내 사진으로 앨범 자동 구성</button>
             <button id="btnClearUploads" class="btn-link" type="button">업로드 비우기</button>
           </div>
           <div id="photoPoolGrid" class="photo-pool-grid"></div>
