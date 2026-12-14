@@ -349,6 +349,7 @@ body {
 .seg-btn.active {
   border-color: var(--ui-accent); background: rgba(229, 196, 140, 0.14); color: var(--ui-accent);
 }
+#layout3Row .seg-btn { font-size: 11px; padding: 8px 4px; letter-spacing: -0.02em; }
 
 .mini-seg { display: inline-flex; gap: 4px; }
 .mini-seg-btn {

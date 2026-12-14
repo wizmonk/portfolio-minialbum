@@ -389,8 +389,44 @@
       }
     }
 
-    // ---------- 3장 레이아웃 (크기 비중에 따라 4가지 구조로 실시간 자동 변형!) ----------
+    // ---------- 3장 레이아웃 (전용 확대본 2종 + 크기 비중에 따라 4가지 구조로 실시간 자동 변형!) ----------
     if (n === 3) {
+      const l3 = page.layout3 || 'auto';
+
+      // 전용 프리셋 1: 상단 1장 확대본 + 하단 2장 (세로 사진 3장 최적화)
+      if (l3 === 'top1bot2') {
+        const heroRatio = clamp(weights[0] / (weights[0] + (weights[1] + weights[2]) * 0.52), 0.44, 0.68);
+        const hTop = (ih - gap) * heroRatio;
+        const hBot = ih - gap - hTop;
+        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+        const wB1 = (iw - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: iw, h: hTop },
+            { x: x0, y: y0 + hTop + gap, w: wB1, h: hBot },
+            { x: x0 + wB1 + gap, y: y0 + hTop + gap, w: iw - gap - wB1, h: hBot },
+          ],
+          label: `상단 1장 확대 + 하단 2장 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+
+      // 전용 프리셋 2: 상단 2장 + 하단 1장 확대본 (세로 사진 3장 최적화)
+      if (l3 === 'top2bot1') {
+        const heroRatio = clamp(weights[2] / (weights[2] + (weights[0] + weights[1]) * 0.52), 0.44, 0.68);
+        const hBot = (ih - gap) * heroRatio;
+        const hTop = ih - gap - hBot;
+        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+        const wT1 = (iw - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wT1, h: hTop },
+            { x: x0 + wT1 + gap, y: y0, w: iw - gap - wT1, h: hTop },
+            { x: x0, y: y0 + hTop + gap, w: iw, h: hBot },
+          ],
+          label: `상단 2장 + 하단 1장 확대 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+
       const maxW = Math.max(...weights);
       const minW = Math.min(...weights);
       const diff = maxW - minW;
@@ -1101,7 +1137,10 @@
     rects.forEach((rect, sIdx) => {
       const slot = page.slots[sIdx];
       if (!slot) return;
-      const slotEl = createSlotElement(slot, rect, W, H, sIdx, isInteractive && isActivePage, false);
+      const isHeroZoom =
+        page.slots.length === 3 &&
+        ((page.layout3 === 'top1bot2' && sIdx === 0) || (page.layout3 === 'top2bot1' && sIdx === 2));
+      const slotEl = createSlotElement(slot, rect, W, H, sIdx, isInteractive && isActivePage, false, isHeroZoom);
       el.appendChild(slotEl);
     });
 
@@ -1145,7 +1184,7 @@
     return el;
   }
 
-  function createSlotElement(slot, rect, W, H, sIdx, interactive, forceCover) {
+  function createSlotElement(slot, rect, W, H, sIdx, interactive, forceCover, isHeroZoom = false) {
     const div = document.createElement('div');
     const isCover = forceCover || slot.fitContain === false;
     div.className = `album-slot ${isCover ? 'fit-cover' : ''} ${interactive && state.activeSlotIdx === sIdx ? 'is-selected' : ''}`;
@@ -1168,7 +1207,7 @@
     if (interactive) {
       const pill = document.createElement('span');
       pill.className = 'slot-pill';
-      pill.textContent = `사진 ${sIdx + 1} · ${orientLabel(getOrientation(slot.natW, slot.natH))}`;
+      pill.textContent = `사진 ${sIdx + 1} · ${orientLabel(getOrientation(slot.natW, slot.natH))}${isHeroZoom ? ' · 확대본' : ''}`;
       div.appendChild(pill);
       attachSlotDrag(div, sIdx);
     }
@@ -1345,7 +1384,7 @@
     } else if (loaded.length === 1) {
       const pg = getDisplayPages()[state.activePageIdx];
       if (pg && pg.slots && pg.slots[state.activeSlotIdx]) {
-        applyPhotoToSlot(pg.slots[state.activeSlotIdx], loaded[0]);
+        applyPhotoToSlot(pg.slots[state.activeSlotIdx], loaded[0], isSlotZoomHero(pg, state.activeSlotIdx));
       }
       renderAll();
       showToast(`"${loaded[0].file}" (${orientLabel(getOrientation(loaded[0].w, loaded[0].h))}) 사진을 적용했습니다.`);
@@ -1355,16 +1394,26 @@
     }
   }
 
-  function applyPhotoToSlot(slot, photo) {
+  function applyPhotoToSlot(slot, photo, keepZoomHero = false) {
     slot.src = photo.src;
     slot.file = photo.file;
     slot.natW = photo.w;
     slot.natH = photo.h;
     slot.zoom = 100;
     slot.panX = 50;
-    slot.panY = 50;
-    slot.fitContain = true;
+    slot.panY = keepZoomHero ? 28 : 50;
+    slot.fitContain = !keepZoomHero;
     saveState();
+  }
+
+  function isSlotZoomHero(pg, sIdx) {
+    return Boolean(
+      pg &&
+      pg.type === 'inner' &&
+      pg.slots &&
+      pg.slots.length === 3 &&
+      ((pg.layout3 === 'top1bot2' && sIdx === 0) || (pg.layout3 === 'top2bot1' && sIdx === 2))
+    );
   }
 
   // ==================== 화면 전체 동기화 ====================
@@ -1576,6 +1625,10 @@
         b.classList.toggle('active', b.dataset.axis === (pg.axis || 'auto'));
       });
       document.getElementById('alignRow').style.display = cnt === 1 ? 'flex' : 'none';
+      document.getElementById('layout3Row').style.display = cnt === 3 ? 'flex' : 'none';
+      document.querySelectorAll('[data-layout3]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.layout3 === (pg.layout3 || 'auto'));
+      });
       document.querySelectorAll('[data-align]').forEach((b) => {
         b.classList.toggle('active', b.dataset.align === (pg.align || 'center'));
       });
@@ -1688,7 +1741,7 @@
           showToast('뒷표지에는 사진이 들어가지 않습니다. 표지나 내지 페이지를 선택해 주세요.');
           return;
         }
-        applyPhotoToSlot(pg.slots[state.activeSlotIdx], ph);
+        applyPhotoToSlot(pg.slots[state.activeSlotIdx], ph, isSlotZoomHero(pg, state.activeSlotIdx));
         renderAll();
         showToast(`사진 ${state.activeSlotIdx + 1}을 [${ph.tag}] (${orientLabel(o)}) 컷으로 교체했습니다.`);
       });
@@ -2389,6 +2442,39 @@
     }));
 
     // 축 & 정렬
+    document.querySelectorAll('[data-layout3]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner' || pg.slots.length !== 3) return;
+      const mode = b.dataset.layout3;
+      pg.layout3 = mode;
+      if (mode === 'top1bot2') {
+        pg.slots[0].fitContain = false;
+        if (pg.slots[0].panY === 50) pg.slots[0].panY = 28;
+        if (pg.slots[0].weight <= 55) pg.slots[0].weight = 68;
+        pg.slots[1].fitContain = true;
+        pg.slots[2].fitContain = true;
+        if (pg.slots[1].weight > 60) pg.slots[1].weight = 50;
+        if (pg.slots[2].weight > 60) pg.slots[2].weight = 50;
+        state.activeSlotIdx = 0;
+        showToast('상단 1장 확대본 + 하단 2장 레이아웃을 적용했습니다.');
+      } else if (mode === 'top2bot1') {
+        pg.slots[2].fitContain = false;
+        if (pg.slots[2].panY === 50) pg.slots[2].panY = 28;
+        if (pg.slots[2].weight <= 55) pg.slots[2].weight = 68;
+        pg.slots[0].fitContain = true;
+        pg.slots[1].fitContain = true;
+        if (pg.slots[0].weight > 60) pg.slots[0].weight = 50;
+        if (pg.slots[1].weight > 60) pg.slots[1].weight = 50;
+        state.activeSlotIdx = 2;
+        showToast('상단 2장 + 하단 1장 확대본 레이아웃을 적용했습니다.');
+      } else {
+        pg.slots.forEach((s) => { s.fitContain = true; s.panY = 50; });
+        showToast('3장 자동 변형 레이아웃으로 되돌렸습니다.');
+      }
+      saveState();
+      renderAll();
+    }));
+
     document.querySelectorAll('[data-axis]').forEach((b) => b.addEventListener('click', () => {
       const pg = state.pages[state.activePageIdx];
       if (!pg || pg.type !== 'inner') return;
@@ -2569,6 +2655,15 @@
       const b = a + dir;
       if (b < 0 || b >= pg.slots.length) return;
       [pg.slots[a], pg.slots[b]] = [pg.slots[b], pg.slots[a]];
+      // 3장 확대본 레이아웃(top1bot2/top2bot1)에서 순서를 바꾸면 새 확대본 슬롯에 확대 크롭 자동 맞춤
+      if (pg.slots.length === 3 && (pg.layout3 === 'top1bot2' || pg.layout3 === 'top2bot1')) {
+        pg.slots.forEach((sl, idx) => {
+          const hero = isSlotZoomHero(pg, idx);
+          sl.fitContain = !hero;
+          if (hero && sl.panY === 50) sl.panY = 28;
+          if (!hero && sl.panY === 28) sl.panY = 50;
+        });
+      }
       state.activeSlotIdx = b;
       saveState();
       renderAll();
@@ -2615,7 +2710,8 @@
       const pg = getDisplayPages()[state.activePageIdx];
       const s = pg && pg.slots && pg.slots[state.activeSlotIdx];
       if (!s) return;
-      s.zoom = 100; s.panX = 50; s.panY = 50; s.brightness = 100; s.contrast = 100; s.grayscale = false; s.fitContain = true;
+      const hero = isSlotZoomHero(pg, state.activeSlotIdx);
+      s.zoom = 100; s.panX = 50; s.panY = hero ? 28 : 50; s.brightness = 100; s.contrast = 100; s.grayscale = false; s.fitContain = !hero;
       saveState();
       renderStage();
       syncPhotoSlidersOnly();

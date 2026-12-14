@@ -152,6 +152,17 @@
               </div>
             </div>
           </div>
+
+          <!-- 3장 전용 레이아웃 선택 (세로 3장 확대본 배치 2종 포함) -->
+          <div id="layout3Row" class="align-stack" style="display:none;">
+            <label class="group-title">3장 레이아웃 구성 (세로 확대본 지원)</label>
+            <div class="seg-3">
+              <button type="button" class="seg-btn active" data-layout3="auto">자동 변형</button>
+              <button type="button" class="seg-btn" data-layout3="top1bot2">상단1확대+하단2</button>
+              <button type="button" class="seg-btn" data-layout3="top2bot1">상단2+하단1확대</button>
+            </div>
+            <p class="helper-text">확대본 컷은 가로폭에 꽉 차게 확대되며, 드래그·확대(Zoom)·위치(Pan)로 원하는 부위를 맞출 수 있습니다.</p>
+          </div>
         </div>
 
         <!-- 사진 크기 조절 → 레이아웃 자동 변형 핵심 컨트롤 -->
