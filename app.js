@@ -427,6 +427,40 @@
         };
       }
 
+      // 전용 프리셋 3: 좌측 1장 + 우측 상·하 2장
+      if (l3 === 'left1right2') {
+        const heroRatio = clamp(weights[0] / (weights[0] + (weights[1] + weights[2]) * 0.52), 0.44, 0.68);
+        const wLeft = (iw - gap) * heroRatio;
+        const wRight = iw - gap - wLeft;
+        const subSplit = clamp(weights[1] / (weights[1] + weights[2]), 0.35, 0.65);
+        const hR1 = (ih - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wLeft, h: ih },
+            { x: x0 + wLeft + gap, y: y0, w: wRight, h: hR1 },
+            { x: x0 + wLeft + gap, y: y0 + hR1 + gap, w: wRight, h: ih - gap - hR1 },
+          ],
+          label: `좌 1장 + 우 상하 2장 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+
+      // 전용 프리셋 4: 좌측 상·하 2장 + 우측 1장
+      if (l3 === 'left2right1') {
+        const heroRatio = clamp(weights[2] / (weights[2] + (weights[0] + weights[1]) * 0.52), 0.44, 0.68);
+        const wRight = (iw - gap) * heroRatio;
+        const wLeft = iw - gap - wRight;
+        const subSplit = clamp(weights[0] / (weights[0] + weights[1]), 0.35, 0.65);
+        const hL1 = (ih - gap) * subSplit;
+        return {
+          rects: [
+            { x: x0, y: y0, w: wLeft, h: hL1 },
+            { x: x0, y: y0 + hL1 + gap, w: wLeft, h: ih - gap - hL1 },
+            { x: x0 + wLeft + gap, y: y0, w: wRight, h: ih },
+          ],
+          label: `좌 상하 2장 + 우 1장 (${Math.round(heroRatio * 100)}%)`,
+        };
+      }
+
       const maxW = Math.max(...weights);
       const minW = Math.min(...weights);
       const diff = maxW - minW;
@@ -2467,6 +2501,20 @@
         if (pg.slots[1].weight > 60) pg.slots[1].weight = 50;
         state.activeSlotIdx = 2;
         showToast('상단 2장 + 하단 1장 확대본 레이아웃을 적용했습니다.');
+      } else if (mode === 'left1right2') {
+        pg.slots.forEach((s) => { s.fitContain = true; if (s.panY === 28) s.panY = 50; });
+        if (pg.slots[0].weight <= 55) pg.slots[0].weight = 64;
+        if (pg.slots[1].weight > 60) pg.slots[1].weight = 50;
+        if (pg.slots[2].weight > 60) pg.slots[2].weight = 50;
+        state.activeSlotIdx = 0;
+        showToast('좌 1장 + 우 상하 2장 레이아웃을 적용했습니다.');
+      } else if (mode === 'left2right1') {
+        pg.slots.forEach((s) => { s.fitContain = true; if (s.panY === 28) s.panY = 50; });
+        if (pg.slots[2].weight <= 55) pg.slots[2].weight = 64;
+        if (pg.slots[0].weight > 60) pg.slots[0].weight = 50;
+        if (pg.slots[1].weight > 60) pg.slots[1].weight = 50;
+        state.activeSlotIdx = 2;
+        showToast('좌 상하 2장 + 우 1장 레이아웃을 적용했습니다.');
       } else {
         pg.slots.forEach((s) => { s.fitContain = true; s.panY = 50; });
         showToast('3장 자동 변형 레이아웃으로 되돌렸습니다.');
