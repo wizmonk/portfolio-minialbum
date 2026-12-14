@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portfolio-zine-studio-v13';
+const CACHE_NAME = 'portfolio-zine-studio-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -36,6 +36,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  // 매뉴얼 PDF/이미지는 캐시하지 않고 항상 네트워크에서 받는다 (최신본 보장, 캐시 용량 절약)
+  if (new URL(event.request.url).pathname.includes('/manual/')) return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
