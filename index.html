@@ -8,6 +8,12 @@
   <title>PORTFOLIO ZINE STUDIO — 모델 개인 포트폴리오 미니앨범</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icon-192.png" />
+  <!-- 한글 폰트 3종 (상세페이지 텍스트용): Pretendard / 마루 부리 / 고운바탕 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -185,6 +191,14 @@
           </div>
           <div class="field">
             <textarea id="inPageText" rows="2" placeholder="이 페이지에 넣을 문구를 입력하세요 (Enter로 줄바꿈 가능, 빈칸이면 미표시)"></textarea>
+          </div>
+          <div class="group-title-row">
+            <label class="group-title">텍스트 폰트 (한글 3종)</label>
+          </div>
+          <div class="seg-3" role="group" aria-label="텍스트 폰트 선택">
+            <button type="button" class="seg-btn font-preview-pretendard active" data-cap-font="pretendard" title="깔끔한 기본 고딕">프리텐다드</button>
+            <button type="button" class="seg-btn font-preview-maruburi" data-cap-font="maruburi" title="화보·에디토리얼 명조">마루 부리</button>
+            <button type="button" class="seg-btn font-preview-gowun" data-cap-font="gowun" title="부드러운 명조">고운바탕</button>
           </div>
           <div class="slider-field">
             <div class="slider-head"><span>텍스트 폰트 크기</span><strong id="valPageFontSize">100%</strong></div>

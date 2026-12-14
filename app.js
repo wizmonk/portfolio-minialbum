@@ -11,6 +11,14 @@
 
   const STORAGE_KEY = 'portfolio_zine_studio_v1';
 
+  // 상세페이지 텍스트(페이지 캡션)용 한글 폰트 3종 — caption.font 값과 1:1 대응
+  const CAPTION_FONTS = {
+    pretendard: { family: '"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif', weight: '500' },
+    maruburi: { family: '"MaruBuri", "Nanum Myeongjo", serif', weight: '400' },
+    gowun: { family: '"Gowun Batang", "Nanum Myeongjo", serif', weight: '400' },
+  };
+  const DEFAULT_CAPTION_FONT = 'pretendard';
+
   // ==================== 무료 예시 사진 10장 (세로 6 + 가로 4 혼합) ====================
   const SAMPLE_POOL = [
     { id: 's01', src: 'samples/p01.jpg', file: 'p01.jpg', tag: '뷰티 메인', w: 800, h: 1200, isSample: true },
@@ -199,12 +207,13 @@
 
   function ensurePageCaption(page) {
     if (!page.caption || typeof page.caption !== 'object') {
-      page.caption = { text: '', fontSize: 100, pos: 'bottom', align: 'center', x: 50, y: 80, color: 'auto', bgPill: false };
+      page.caption = { text: '', font: DEFAULT_CAPTION_FONT, fontSize: 100, pos: 'bottom', align: 'center', x: 50, y: 80, color: 'auto', bgPill: false };
     } else {
       if (typeof page.caption.x !== 'number') page.caption.x = 50;
       if (typeof page.caption.y !== 'number') page.caption.y = 80;
       if (!page.caption.color) page.caption.color = 'auto';
       if (typeof page.caption.bgPill !== 'boolean') page.caption.bgPill = false;
+      if (!CAPTION_FONTS[page.caption.font]) page.caption.font = DEFAULT_CAPTION_FONT;
     }
     return page.caption;
   }
@@ -1184,7 +1193,7 @@
       const isOverlay = Boolean(captionRect.overlay);
       const colorCls = isOverlay ? `cap-color-${cap.color || 'auto'}` : '';
       const pillCls = isOverlay && cap.bgPill ? 'has-pill' : '';
-      capEl.className = `page-caption-block align-${cap.align || 'center'} ${isOverlay ? 'is-overlay' : ''} ${colorCls} ${pillCls}`.trim();
+      capEl.className = `page-caption-block cap-font-${cap.font || DEFAULT_CAPTION_FONT} align-${cap.align || 'center'} ${isOverlay ? 'is-overlay' : ''} ${colorCls} ${pillCls}`.trim();
       capEl.style.setProperty('--cap-scale', ((cap.fontSize || 100) / 100).toFixed(2));
 
       if (isOverlay) {
@@ -1678,6 +1687,10 @@
       const cap = ensurePageCaption(pg);
       const txtEl = document.getElementById('inPageText');
       if (document.activeElement !== txtEl) txtEl.value = cap.text || '';
+      txtEl.dataset.font = cap.font || DEFAULT_CAPTION_FONT;
+      document.querySelectorAll('[data-cap-font]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.capFont === (cap.font || DEFAULT_CAPTION_FONT));
+      });
       document.getElementById('rangePageFontSize').value = cap.fontSize || 100;
       document.getElementById('valPageFontSize').textContent = `${cap.fontSize || 100}%`;
       document.querySelectorAll('[data-cap-pos]').forEach((b) => {
@@ -2203,8 +2216,9 @@
       const trackPx = Math.round(fontPx * 0.05);
       const isOverlay = Boolean(captionRect.overlay);
 
+      const capFont = CAPTION_FONTS[cap.font] || CAPTION_FONTS[DEFAULT_CAPTION_FONT];
       ctx.save();
-      ctx.font = `${dispWeight} ${fontPx}px ${dispFont}`;
+      ctx.font = `${capFont.weight} ${fontPx}px ${capFont.family}`;
       ctx.textBaseline = 'middle';
 
       const maxWrapW = isOverlay ? cw * 0.82 : captionRect.w * scale * 0.98;
@@ -2323,6 +2337,22 @@
 
     try {
       showToast(`총 ${pages.length}페이지 PDF (${dpi} DPI)를 생성하고 있습니다...`);
+      // 웹폰트(한글 3종 포함) 로딩 완료 후 Canvas에 그려야 글자가 기본 폰트로 깨지지 않음
+      if (document.fonts) {
+        const usedFonts = new Set(
+          pages
+            .filter((pg) => pg.caption && pg.caption.text && pg.caption.text.trim())
+            .map((pg) => (CAPTION_FONTS[pg.caption.font] ? pg.caption.font : DEFAULT_CAPTION_FONT))
+        );
+        await Promise.all(
+          [...usedFonts].map((key) => {
+            const f = CAPTION_FONTS[key];
+            const sample = pages.find((pg) => pg.caption && (pg.caption.font || DEFAULT_CAPTION_FONT) === key)?.caption.text || '한글';
+            return document.fonts.load(`${f.weight} 32px ${f.family.split(',')[0]}`, sample).catch(() => {});
+          })
+        );
+        await document.fonts.ready;
+      }
       const canvases = [];
       for (let i = 0; i < pages.length; i++) {
         canvases.push(await renderPageToCanvas(pages[i], i, pages.length, dpi));
@@ -2617,6 +2647,15 @@
         cap.color = 'white'; // 사진 위 최초 전환 시 가독성 좋은 화이트 기본 적용
       }
       cap.pos = nextPos;
+      saveState();
+      syncInspector();
+      renderStage();
+    }));
+    document.querySelectorAll('[data-cap-font]').forEach((b) => b.addEventListener('click', () => {
+      const pg = state.pages[state.activePageIdx];
+      if (!pg || pg.type !== 'inner') return;
+      const cap = ensurePageCaption(pg);
+      cap.font = CAPTION_FONTS[b.dataset.capFont] ? b.dataset.capFont : DEFAULT_CAPTION_FONT;
       saveState();
       syncInspector();
       renderStage();

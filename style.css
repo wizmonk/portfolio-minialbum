@@ -13,6 +13,10 @@
   --ui-muted: #98a0b0;
   --ui-accent: #e5c48c;
   --ui-green: #8ee0b5;
+  /* 상세페이지 텍스트용 한글 폰트 3종 */
+  --font-kr-pretendard: 'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif;
+  --font-kr-maruburi: 'MaruBuri', 'Nanum Myeongjo', serif;
+  --font-kr-gowun: 'Gowun Batang', 'Nanum Myeongjo', serif;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -601,6 +605,15 @@ input[type="range"] { width: 100%; accent-color: var(--ui-accent); cursor: point
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+.page-caption-block.cap-font-pretendard { font-family: var(--font-kr-pretendard); font-weight: 500; }
+.page-caption-block.cap-font-maruburi { font-family: var(--font-kr-maruburi); font-weight: 400; }
+.page-caption-block.cap-font-gowun { font-family: var(--font-kr-gowun); font-weight: 400; }
+.font-preview-pretendard { font-family: var(--font-kr-pretendard); }
+.font-preview-maruburi { font-family: var(--font-kr-maruburi); }
+.font-preview-gowun { font-family: var(--font-kr-gowun); }
+#inPageText[data-font="pretendard"] { font-family: var(--font-kr-pretendard); }
+#inPageText[data-font="maruburi"] { font-family: var(--font-kr-maruburi); }
+#inPageText[data-font="gowun"] { font-family: var(--font-kr-gowun); }
 .page-caption-block.align-left { justify-content: flex-start; text-align: left; }
 .page-caption-block.align-center { justify-content: center; text-align: center; }
 .page-caption-block.align-right { justify-content: flex-end; text-align: right; }
